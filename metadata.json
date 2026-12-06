@@ -1,0 +1,6 @@
+{
+  "name": "Kabacan Outbreak",
+  "description": "Cartoonized survival runner set in Kabacan, North Cotabato: escape from Barangay Osias along the irrigation canal road to reach Kabacan National High School in 8 minutes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
