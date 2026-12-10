@@ -2,8 +2,8 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -66,6 +66,7 @@ import kotlin.math.sin
 fun CartoonWorldCanvas(
     uiState: GameUiState,
     onMoveHorizontal: (Float) -> Unit,
+    onHoldSteerDirection: (Float) -> Unit,
     onSwipeUpDodge: () -> Unit,
     onTapLane: (Int) -> Unit,
     onTapFire: () -> Unit,
@@ -78,42 +79,48 @@ fun CartoonWorldCanvas(
         modifier = modifier
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
-                var verticalAccum = 0f
-                detectDragGestures(
-                    onDragStart = { verticalAccum = 0f },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val deltaNorm = (dragAmount.x / (w * 0.38f))
-                        if (abs(deltaNorm) > 0.002f) {
-                            onMoveHorizontal(deltaNorm)
-                        }
-                        verticalAccum += dragAmount.y
-                        if (verticalAccum < -55f) {
-                            onSwipeUpDodge()
-                            verticalAccum = 0f
-                        }
-                    }
-                )
-            }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { offset ->
-                        val w = size.width.toFloat().coerceAtLeast(1f)
-                        val h = size.height.toFloat().coerceAtLeast(1f)
-                        if (offset.y < h * 0.42f) {
-                            onTapFire()
-                        } else {
-                            val relX = offset.x / w
-                            val lane = when {
-                                relX < 0.36f -> 0
-                                relX > 0.64f -> 2
-                                else -> 1
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val w = size.width.toFloat().coerceAtLeast(1f)
+                    var prevX = down.position.x
+                    var prevY = down.position.y
+                    var verticalAccum = 0f
+                    var totalDragX = 0f
+
+                    onHoldSteerDirection(if (down.position.x < w * 0.5f) -1f else 1f)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val active = event.changes.firstOrNull { it.pressed } ?: break
+                            val dx = active.position.x - prevX
+                            val dy = active.position.y - prevY
+                            prevX = active.position.x
+                            prevY = active.position.y
+                            totalDragX += abs(dx)
+
+                            verticalAccum += dy
+                            if (verticalAccum < -65f) {
+                                onSwipeUpDodge()
+                                verticalAccum = 0f
                             }
-                            onTapLane(lane)
+
+                            if (abs(dx) > 1.5f && totalDragX > 12f) {
+                                onHoldSteerDirection(0f)
+                                onMoveHorizontal(dx / (w * 0.34f))
+                            } else {
+                                val holdDir = when {
+                                    active.position.x < w * 0.48f -> -1f
+                                    active.position.x > w * 0.52f -> 1f
+                                    else -> 0f
+                                }
+                                onHoldSteerDirection(holdDir)
+                            }
+                            active.consume()
                         }
+                    } finally {
+                        onHoldSteerDirection(0f)
                     }
-                )
+                }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -326,141 +333,200 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
     val uniformAccent = if (isMale) OsiasMaleBlue else OsiasFemalePurple
 
     if (uiState.equippedWeapon?.isTank == true) {
-        val bobTank = abs(sin(time * 12f)) * 4f * heroScale
+        val roadCenter = roadCenterX(z, curve)
+        val roadHalfW = halfRoadWidth(z, w)
+        val tankCenterX = roadCenter + uiState.playerXNorm * roadHalfW * 0.06f
+        val tankHalfW = roadHalfW * 0.94f
+        val tankScale = max(heroScale * 1.35f, (roadHalfW * 2f) / 185f)
+        val bobTank = abs(sin(time * 12f)) * 4.5f * tankScale
         drawOval(
             brush = Brush.radialGradient(
-                colors = listOf(Color.Black.copy(alpha = 0.52f), Color.Black.copy(alpha = 0.18f), Color.Transparent),
-                center = Offset(px, baseY + 2f * heroScale),
-                radius = 72f * heroScale
+                colors = listOf(Color.Black.copy(alpha = 0.62f), Color.Black.copy(alpha = 0.22f), Color.Transparent),
+                center = Offset(tankCenterX, baseY + 4f * tankScale),
+                radius = tankHalfW * 1.15f
             ),
-            topLeft = Offset(px - 72f * heroScale, baseY - 12f * heroScale),
-            size = Size(144f * heroScale, 28f * heroScale)
+            topLeft = Offset(tankCenterX - tankHalfW * 1.08f, baseY - 14f * tankScale),
+            size = Size(tankHalfW * 2.16f, 34f * tankScale)
         )
-        drawForegroundRealisticTank(px, baseY - bobTank, heroScale, isMale, uniformAccent, uiState.strikeAnimTimer, time)
+        drawForegroundRealisticTank(
+            px = tankCenterX,
+            y = baseY - bobTank,
+            tankHalfW = tankHalfW,
+            tankScale = tankScale,
+            isMale = isMale,
+            uniformAccent = uniformAccent,
+            strikeAnimTimer = uiState.strikeAnimTimer,
+            time = time
+        )
         return
     }
 
     val weapon = uiState.equippedWeapon
     val isDodging = uiState.dodgeTimer > 0f
-    val dodgeT = if (isDodging) (1f - (uiState.dodgeTimer / 0.54f)).coerceIn(0f, 1f) else 0f
+    val dodgeT = if (isDodging) (1f - (uiState.dodgeTimer / 0.64f)).coerceIn(0f, 1f) else 0f
     val isStriking = !isDodging && uiState.strikeAnimTimer > 0f
-    val strikeMax = if (weapon?.isRanged == true || weapon == null) 0.34f else 0.36f
+    val strikeMax = weapon?.fireIntervalSeconds?.coerceIn(0.16f, 0.42f) ?: 0.22f
     val strikeT = if (isStriking) (1f - (uiState.strikeAnimTimer / strikeMax)).coerceIn(0f, 1f) else 0f
     val comboMod = uiState.strikeCombo % 3
-    val isRangedStrike = isStriking && (weapon?.isRanged == true)
+    val isRangedStrike = isStriking && (weapon?.isRanged != false)
+    val isHeavyActionPose = isStriking && (weapon?.isExplosive == true)
     val isMeleeStrike = isStriking && !isRangedStrike
 
     // Real athletic running gait phase
-    val sprintRate = if (uiState.isSprinting) 18.5f else 12.0f
+    val sprintRate = if (uiState.isSprinting) 18.2f else 13.8f
     val gaitPhase = time * sprintRate
     val stride = sin(gaitPhase) // +1 = right leg forward & left arm forward; -1 = left leg forward & right arm forward
     val strideDouble = abs(stride)
 
-    // Vertical height, Tomb Raider dive arc, and Action-Star combat crouch
-    val runBob = strideDouble * (if (uiState.isSprinting) 9.5f else 5.5f) * heroScale
-    val dodgeArc = if (isDodging) sin(dodgeT * PI).toFloat() * 74f * heroScale else 0f
+    // Tomb Raider 3-Phase Dodge Parameters:
+    // Phase 1 (0.00..0.16): Explosive swan-dive launch
+    // Phase 2 (0.16..0.74): Cannonball tuck somersault / barrel-roll + afterimage
+    // Phase 3 (0.74..1.00): Wide-legged 3-point superhero landing crouch
+    val isDiveLaunch = isDodging && dodgeT < 0.16f
+    val isTumbleMid = isDodging && dodgeT in 0.16f..0.74f
+    val isLandingCrouch = isDodging && dodgeT > 0.74f
+    val flipProgress = if (isDodging) ((dodgeT - 0.16f) / 0.58f).coerceIn(0f, 1f) else 0f
+    val tuckFactor = if (isTumbleMid) sin(flipProgress * PI).toFloat() else 0f
+    val landEase = if (isLandingCrouch) sin(((dodgeT - 0.74f) / 0.26f) * PI).toFloat() else 0f
+
+    // Vertical height, Tomb Raider dive arc, and Running-while-Auto-Firing bounce
+    val runBob = strideDouble * (if (uiState.isSprinting) 11.5f else 8.2f) * heroScale
+    val airArcProgress = if (isDodging) (dodgeT / 0.78f).coerceIn(0f, 1f) else 0f
+    val dodgeArc = if (isDodging && dodgeT <= 0.78f) sin(airArcProgress * PI).toFloat() * 94f * heroScale else 0f
+    val landingCrouch = landEase * 26f * heroScale
+
     val strikeEase = if (isStriking) sin(strikeT * PI).toFloat() else 0f
     val snapPulse = if (isStriking) sin(min(strikeT * 2.5f, 1f) * PI).toFloat() else 0f
-    val actionCrouch = if (isStriking) strikeEase * 15f * heroScale else 0f
-    val landingCrouch = if (isDodging && dodgeT > 0.78f) {
-        sin(((dodgeT - 0.78f) / 0.22f) * PI).toFloat() * 22f * heroScale
+    val actionVerticalOffset = when {
+        isHeavyActionPose && comboMod == 0 -> strikeEase * 14f * heroScale
+        isRangedStrike -> 0f
+        else -> 0f
+    }
+
+    val dodgeShiftX = if (isDodging) {
+        val dir = uiState.dodgeDir
+        sin(airArcProgress * PI).toFloat() * dir * 42f * heroScale
     } else 0f
-
-    val dodgeShiftX = if (isDodging) sin(dodgeT * PI).toFloat() * uiState.dodgeDir * 28f * heroScale else 0f
     val drawPx = px + dodgeShiftX
-    val y = baseY - (if (isDodging) dodgeArc - landingCrouch else runBob - actionCrouch)
-    val leanX = (uiState.playerXNorm * 8f + curve.turnDir * 6.5f - stride * (if (uiState.isSprinting) 4.2f else 2.2f)) * heroScale
+    val y = baseY - (if (isDodging) dodgeArc - landingCrouch else runBob - actionVerticalOffset)
+    val leanX = (uiState.playerXNorm * 8f + curve.turnDir * 6.5f - stride * (if (uiState.isSprinting) 5.5f else 3.2f)) * heroScale
 
-    // Ground Contact Shadow (shrinks slightly at mid-air Tomb Raider flip peak)
-    val shadowScale = if (isDodging) (1f - 0.34f * sin(dodgeT * PI).toFloat()) else 1f
+    // Ground Contact Shadow (shrinks at mid-air Tomb Raider flip peak)
+    val airborneScale = if (isDodging) (1f - 0.42f * sin(airArcProgress * PI).toFloat()) else 1f
     drawOval(
         brush = Brush.radialGradient(
-            colors = listOf(Color.Black.copy(alpha = 0.54f * shadowScale), Color.Black.copy(alpha = 0.16f), Color.Transparent),
+            colors = listOf(Color.Black.copy(alpha = 0.54f * airborneScale), Color.Black.copy(alpha = 0.16f), Color.Transparent),
             center = Offset(drawPx, baseY + 2f * heroScale),
-            radius = 74f * heroScale * shadowScale
+            radius = 74f * heroScale * airborneScale
         ),
-        topLeft = Offset(drawPx - 74f * heroScale * shadowScale, baseY - 12f * heroScale),
-        size = Size(148f * heroScale * shadowScale, 28f * heroScale)
+        topLeft = Offset(drawPx - 74f * heroScale * airborneScale, baseY - 12f * heroScale),
+        size = Size(148f * heroScale * airborneScale, 28f * heroScale)
     )
 
-    // Tomb Raider Landing Dust Shockwave Burst (on roll touchdown)
-    if (isDodging && dodgeT > 0.78f) {
-        val dustAlpha = (1f - ((dodgeT - 0.78f) / 0.22f)).coerceIn(0f, 1f) * 0.45f
-        val dustSpread = ((dodgeT - 0.78f) / 0.22f) * 44f * heroScale
+    // Rhythmic Running Footstep Dust Puffs (active while running & auto-shooting)
+    if (!isDodging && strideDouble < 0.34f) {
+        val stepAlpha = (1f - strideDouble / 0.34f) * (if (uiState.isSprinting) 0.36f else 0.22f)
+        val plantSide = if (cos(gaitPhase) >= 0f) 1f else -1f
         drawOval(
-            color = Color(0xFF94A3B8).copy(alpha = dustAlpha),
-            topLeft = Offset(drawPx - 36f * heroScale - dustSpread, baseY - 8f * heroScale),
-            size = Size(32f * heroScale, 12f * heroScale)
-        )
-        drawOval(
-            color = Color(0xFF94A3B8).copy(alpha = dustAlpha),
-            topLeft = Offset(drawPx + 4f * heroScale + dustSpread, baseY - 8f * heroScale),
-            size = Size(32f * heroScale, 12f * heroScale)
+            color = Color(0xFF94A3B8).copy(alpha = stepAlpha),
+            topLeft = Offset(drawPx + plantSide * 14f * heroScale - 14f * heroScale, baseY - 6f * heroScale),
+            size = Size(28f * heroScale, 10f * heroScale)
         )
     }
 
-    // Whole-body transform for Tomb Raider 360° Somersault & Action-Star Stance Rotations
-    val tuckFactor = if (isDodging) {
-        sin(((dodgeT - 0.08f) / 0.76f).coerceIn(0f, 1f) * PI).toFloat()
-    } else 0f
-    val rollRotationDeg = when {
-        isDodging -> {
-            val rollEase = ((dodgeT - 0.06f) / 0.78f).coerceIn(0f, 1f)
-            val dir = if (uiState.dodgeDir != 0f) uiState.dodgeDir else 1f
-            dir * 360f * rollEase
-        }
-        isMeleeStrike && comboMod == 2 -> 360f * strikeT // 360° Action-Star Whirlwind Spin Strike!
-        isMeleeStrike && comboMod == 0 -> -22f * strikeEase
-        isMeleeStrike && comboMod == 1 -> 22f * strikeEase
-        isRangedStrike && comboMod == 2 && (weapon == WeaponType.PISTOL || weapon == WeaponType.MERALS_CROSSBOW) -> {
-            360f * strikeT // 360° Gun-Kata Spin Quickdraw!
-        }
-        isRangedStrike && comboMod == 1 -> 15f * strikeEase // John Woo side-lean
-        isRangedStrike -> -12f * strikeEase // Tactical C-clamp combat twist
-        else -> stride * (if (uiState.isSprinting) 3.4f else 1.8f) // Subtle energetic running sway
+    // Tomb Raider Landing Dust Shockwave Burst
+    if (isLandingCrouch) {
+        val dustAlpha = (1f - ((dodgeT - 0.74f) / 0.26f)).coerceIn(0f, 1f) * 0.52f
+        val dustSpread = ((dodgeT - 0.74f) / 0.26f) * 54f * heroScale
+        drawOval(
+            color = Color(0xFF94A3B8).copy(alpha = dustAlpha),
+            topLeft = Offset(drawPx - 42f * heroScale - dustSpread, baseY - 9f * heroScale),
+            size = Size(38f * heroScale, 13f * heroScale)
+        )
+        drawOval(
+            color = Color(0xFF94A3B8).copy(alpha = dustAlpha),
+            topLeft = Offset(drawPx + 4f * heroScale + dustSpread, baseY - 9f * heroScale),
+            size = Size(38f * heroScale, 13f * heroScale)
+        )
     }
-    val verticalTuckScale = if (isDodging && uiState.dodgeDir == 0f) {
-        1f - 0.24f * tuckFactor // Forward parkour somersault compression
+
+    // Whole-body transform for Tomb Raider Dive-Tumble & Dynamic Combat Sway
+    val rollRotationDeg = when {
+        isDodging && uiState.dodgeDir != 0f -> {
+            val rollEase = ((dodgeT - 0.08f) / 0.68f).coerceIn(0f, 1f)
+            uiState.dodgeDir * 360f * rollEase
+        }
+        isDodging -> {
+            val rollEase = ((dodgeT - 0.10f) / 0.66f).coerceIn(0f, 1f)
+            sin(rollEase * 2f * PI).toFloat() * 18f
+        }
+        isHeavyActionPose && comboMod == 1 -> 14f * strikeEase
+        isHeavyActionPose -> -10f * strikeEase
+        isRangedStrike -> stride * 3.8f - snapPulse * 5.5f
+        else -> stride * (if (uiState.isSprinting) 5.2f else 3.2f)
+    }
+    val verticalTuckScale = if (isTumbleMid && uiState.dodgeDir == 0f) {
+        1f - 0.38f * tuckFactor // Tight forward cannonball somersault compression
     } else 1f
 
     val pivotCenter = Offset(drawPx, y - 92f * heroScale)
 
-    // Tomb Raider Acrobatics Wind-Spin Ribbons behind/around the roll
-    if (isDodging && tuckFactor > 0.12f) {
+    // Tomb Raider Acrobatics Wind Ribbons & Mid-Flip Afterimage Ghost
+    if (isDodging && tuckFactor > 0.08f) {
         val dir = if (uiState.dodgeDir != 0f) uiState.dodgeDir else 1f
-        val startA = (rollRotationDeg - 130f * dir)
+        val spinAngle = if (uiState.dodgeDir != 0f) rollRotationDeg else (flipProgress * 360f)
+        val startA = (spinAngle - 135f * dir)
         drawArc(
-            color = Color(0xFF67E8F9).copy(alpha = 0.55f * tuckFactor),
+            color = Color(0xFF67E8F9).copy(alpha = 0.62f * tuckFactor),
             startAngle = startA,
-            sweepAngle = 115f * dir,
+            sweepAngle = 125f * dir,
             useCenter = false,
-            topLeft = Offset(pivotCenter.x - 86f * heroScale, pivotCenter.y - 86f * heroScale),
-            size = Size(172f * heroScale, 172f * heroScale),
-            style = Stroke(width = 6f * heroScale, cap = StrokeCap.Round)
+            topLeft = Offset(pivotCenter.x - 90f * heroScale, pivotCenter.y - 90f * heroScale),
+            size = Size(180f * heroScale, 180f * heroScale),
+            style = Stroke(width = 6.5f * heroScale, cap = StrokeCap.Round)
         )
         drawArc(
-            color = Color.White.copy(alpha = 0.42f * tuckFactor),
-            startAngle = startA + 180f,
-            sweepAngle = 95f * dir,
+            color = Color.White.copy(alpha = 0.48f * tuckFactor),
+            startAngle = startA + 175f,
+            sweepAngle = 105f * dir,
             useCenter = false,
-            topLeft = Offset(pivotCenter.x - 68f * heroScale, pivotCenter.y - 68f * heroScale),
-            size = Size(136f * heroScale, 136f * heroScale),
+            topLeft = Offset(pivotCenter.x - 70f * heroScale, pivotCenter.y - 70f * heroScale),
+            size = Size(140f * heroScale, 140f * heroScale),
             style = Stroke(width = 4.5f * heroScale, cap = StrokeCap.Round)
+        )
+        // Translucent mid-tumble afterimage silhouette trailing slightly behind
+        drawOval(
+            color = Color(0xFF67E8F9).copy(alpha = 0.22f * tuckFactor),
+            topLeft = Offset(pivotCenter.x - uiState.dodgeDir * 22f * heroScale - 34f * heroScale, pivotCenter.y + 12f * heroScale - 34f * heroScale),
+            size = Size(68f * heroScale, 68f * heroScale)
+        )
+    }
+
+    // Gun-Fu / Tornado Spin Halo Ring on Combo 2
+    if (isStriking && comboMod == 2 && strikeEase > 0.1f) {
+        drawArc(
+            color = (if (isRangedStrike) HazardGold else Color(0xFF67E8F9)).copy(alpha = 0.42f * strikeEase),
+            startAngle = 360f * strikeT - 120f,
+            sweepAngle = 220f,
+            useCenter = false,
+            topLeft = Offset(pivotCenter.x - 86f * heroScale, pivotCenter.y - 54f * heroScale),
+            size = Size(172f * heroScale, 108f * heroScale),
+            style = Stroke(width = 5f * heroScale, cap = StrokeCap.Round)
         )
     }
 
     withTransform({
         rotate(degrees = rollRotationDeg, pivot = pivotCenter)
         if (verticalTuckScale != 1f) {
-            scale(scaleX = 1f + 0.08f * tuckFactor, scaleY = verticalTuckScale, pivot = pivotCenter)
+            scale(scaleX = 1f + 0.14f * tuckFactor, scaleY = verticalTuckScale, pivot = pivotCenter)
         }
     }) {
         val hipY = y - 74f * heroScale
         val pantBase = if (isMale) Color(0xFF1E3A8A) else Color(0xFFD99B66)
         val pantDark = lerpColor(pantBase, Color(0xFF090D16), 0.36f)
-        val hipSwayX = if (!isDodging && !isStriking) -stride * 4.2f * heroScale else 0f
+        val hipSwayX = if (!isDodging && !isStriking) -stride * 6.0f * heroScale else 0f
 
-        // 1. Articulated Running / Tucked / Stance Legs
+        // 1. Articulated Running / Tucked / Landing / Combat Stance Legs
         val leftLegDrive = -stride // +1 when left leg drives forward
         val rightLegDrive = stride // +1 when right leg drives forward
 
@@ -469,49 +535,68 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
         val rightKneeOffset: Offset
         val rightFootOffset: Offset
 
-        if (isDodging && tuckFactor > 0.25f) {
-            // Tight Tomb Raider cannonball knee tuck
-            val tuckY = hipY - 8f * heroScale * tuckFactor
-            leftKneeOffset = Offset(drawPx - 24f * heroScale, tuckY - 6f * heroScale)
-            leftFootOffset = Offset(drawPx - 16f * heroScale, tuckY + 26f * heroScale)
-            rightKneeOffset = Offset(drawPx + 24f * heroScale, tuckY - 6f * heroScale)
-            rightFootOffset = Offset(drawPx + 16f * heroScale, tuckY + 26f * heroScale)
-        } else if (isDodging && dodgeT > 0.74f) {
-            // Lara Croft wide athletic 3-point landing crouch
-            leftKneeOffset = Offset(drawPx - 26f * heroScale, hipY + 26f * heroScale)
-            leftFootOffset = Offset(drawPx - 32f * heroScale, y - 4f * heroScale)
-            rightKneeOffset = Offset(drawPx + 26f * heroScale, hipY + 30f * heroScale)
-            rightFootOffset = Offset(drawPx + 30f * heroScale, y - 4f * heroScale)
-        } else if (isStriking) {
-            // Grounded Action-Star Combat Lunge Stance (wide athletic plant)
-            val stanceSpread = (6f + 12f * strikeEase) * heroScale
-            leftKneeOffset = Offset(drawPx - 22f * heroScale - stanceSpread * 0.4f, hipY + 30f * heroScale)
-            leftFootOffset = Offset(drawPx - 26f * heroScale - stanceSpread, y - 4f * heroScale)
-            rightKneeOffset = Offset(drawPx + 22f * heroScale + stanceSpread * 0.4f, hipY + 34f * heroScale)
-            rightFootOffset = Offset(drawPx + 26f * heroScale + stanceSpread, y - 4f * heroScale)
-        } else {
-            // Real Running Biomechanics: Forward knee lift + rear heel kick-up!
-            val lFwd = max(0f, leftLegDrive)
-            val lBack = max(0f, -leftLegDrive)
-            val rFwd = max(0f, rightLegDrive)
-            val rBack = max(0f, -rightLegDrive)
+        when {
+            isDiveLaunch -> {
+                // Swan-dive spring takeoff with legs trailing diagonally behind
+                leftKneeOffset = Offset(drawPx - 20f * heroScale, hipY + 34f * heroScale)
+                leftFootOffset = Offset(drawPx - 26f * heroScale, hipY + 66f * heroScale)
+                rightKneeOffset = Offset(drawPx + 20f * heroScale, hipY + 38f * heroScale)
+                rightFootOffset = Offset(drawPx + 24f * heroScale, hipY + 72f * heroScale)
+            }
+            isTumbleMid -> {
+                // Tight Tomb Raider cannonball knee tuck pulled right up around torso
+                val tuckPull = tuckFactor
+                leftKneeOffset = Offset(drawPx - 28f * heroScale, hipY - 22f * heroScale * tuckPull + 12f * heroScale)
+                leftFootOffset = Offset(drawPx - 16f * heroScale, hipY + 14f * heroScale * tuckPull + 12f * heroScale)
+                rightKneeOffset = Offset(drawPx + 28f * heroScale, hipY - 22f * heroScale * tuckPull + 12f * heroScale)
+                rightFootOffset = Offset(drawPx + 16f * heroScale, hipY + 14f * heroScale * tuckPull + 12f * heroScale)
+            }
+            isLandingCrouch -> {
+                // Wide-legged Lara Croft 3-point superhero landing crouch
+                leftKneeOffset = Offset(drawPx - 32f * heroScale, hipY + 24f * heroScale)
+                leftFootOffset = Offset(drawPx - 38f * heroScale, y - 4f * heroScale)
+                rightKneeOffset = Offset(drawPx + 32f * heroScale, hipY + 28f * heroScale)
+                rightFootOffset = Offset(drawPx + 38f * heroScale, y - 4f * heroScale)
+            }
+            isMeleeStrike && comboMod == 2 -> {
+                // Tornado spin strike with outstretched martial-arts kick leg!
+                leftKneeOffset = Offset(drawPx - 18f * heroScale, hipY + 32f * heroScale)
+                leftFootOffset = Offset(drawPx - 20f * heroScale, y - 4f * heroScale)
+                rightKneeOffset = Offset(drawPx + 42f * heroScale * strikeEase + 18f * heroScale, hipY + 8f * heroScale)
+                rightFootOffset = Offset(drawPx + 68f * heroScale * strikeEase + 22f * heroScale, hipY + 20f * heroScale)
+            }
+            isMeleeStrike -> {
+                // Grounded Action-Star Combat Lunge Stance (wide athletic plant)
+                val stanceSpread = (10f + 16f * strikeEase) * heroScale
+                leftKneeOffset = Offset(drawPx - 24f * heroScale - stanceSpread * 0.45f, hipY + 28f * heroScale)
+                leftFootOffset = Offset(drawPx - 28f * heroScale - stanceSpread, y - 4f * heroScale)
+                rightKneeOffset = Offset(drawPx + 24f * heroScale + stanceSpread * 0.45f, hipY + 32f * heroScale)
+                rightFootOffset = Offset(drawPx + 28f * heroScale + stanceSpread, y - 4f * heroScale)
+            }
+            else -> {
+                // Real Running Biomechanics (runs continuously even while auto-shooting!): Forward knee drive + high rear heel kick-up!
+                val lFwd = max(0f, leftLegDrive)
+                val lBack = max(0f, -leftLegDrive)
+                val rFwd = max(0f, rightLegDrive)
+                val rBack = max(0f, -rightLegDrive)
 
-            leftKneeOffset = Offset(
-                drawPx - 18f * heroScale + hipSwayX * 0.5f,
-                hipY + 33f * heroScale - lFwd * 15f * heroScale + lBack * 5f * heroScale
-            )
-            leftFootOffset = Offset(
-                drawPx - 21f * heroScale + hipSwayX * 0.3f,
-                y - 6f * heroScale - lFwd * 11f * heroScale - lBack * 23f * heroScale
-            )
-            rightKneeOffset = Offset(
-                drawPx + 18f * heroScale + hipSwayX * 0.5f,
-                hipY + 33f * heroScale - rFwd * 15f * heroScale + rBack * 5f * heroScale
-            )
-            rightFootOffset = Offset(
-                drawPx + 21f * heroScale + hipSwayX * 0.3f,
-                y - 6f * heroScale - rFwd * 11f * heroScale - rBack * 23f * heroScale
-            )
+                leftKneeOffset = Offset(
+                    drawPx - 18f * heroScale + hipSwayX * 0.5f,
+                    hipY + 32f * heroScale - lFwd * 18f * heroScale + lBack * 6f * heroScale
+                )
+                leftFootOffset = Offset(
+                    drawPx - 21f * heroScale + hipSwayX * 0.3f,
+                    y - 5f * heroScale - lFwd * 12f * heroScale - lBack * 32f * heroScale
+                )
+                rightKneeOffset = Offset(
+                    drawPx + 18f * heroScale + hipSwayX * 0.5f,
+                    hipY + 32f * heroScale - rFwd * 18f * heroScale + rBack * 6f * heroScale
+                )
+                rightFootOffset = Offset(
+                    drawPx + 21f * heroScale + hipSwayX * 0.3f,
+                    y - 5f * heroScale - rFwd * 12f * heroScale - rBack * 32f * heroScale
+                )
+            }
         }
 
         // Draw Left & Right Thighs + Shins
@@ -575,8 +660,8 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             val skirtPath = Path().apply {
                 moveTo(drawPx - 28f * heroScale + hipSwayX, y - 82f * heroScale)
                 lineTo(drawPx + 28f * heroScale + hipSwayX, y - 82f * heroScale)
-                lineTo(drawPx + 42f * heroScale + hipSwayX * 1.2f, y - 44f * heroScale)
-                lineTo(drawPx - 42f * heroScale + hipSwayX * 1.2f, y - 44f * heroScale)
+                lineTo(drawPx + 42f * heroScale + hipSwayX * 1.25f, y - 44f * heroScale)
+                lineTo(drawPx - 42f * heroScale + hipSwayX * 1.25f, y - 44f * heroScale)
                 close()
             }
             drawPath(
@@ -587,18 +672,18 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
                 drawLine(
                     color = Color.Black.copy(alpha = 0.24f),
                     start = Offset(drawPx + pleat * 0.7f * heroScale + hipSwayX, y - 80f * heroScale),
-                    end = Offset(drawPx + pleat * 1.15f * heroScale + hipSwayX * 1.2f, y - 45f * heroScale),
+                    end = Offset(drawPx + pleat * 1.15f * heroScale + hipSwayX * 1.25f, y - 45f * heroScale),
                     strokeWidth = 2.5f * heroScale
                 )
             }
         }
 
-        // 2. Tapered Anatomical Upper Torso & Shoulder Counter-Rotation
+        // 2. Tapered Anatomical Upper Torso & Strong Athletic Shoulder Counter-Rotation
         val shoulderY = y - 146f * heroScale
         val waistY = y - 76f * heroScale
-        val shoulderTwistX = if (!isDodging && !isStriking) stride * 4.5f * heroScale else 0f
-        val leftShoulderBob = if (!isDodging && !isStriking) -stride * 4.5f * heroScale else 0f
-        val rightShoulderBob = if (!isDodging && !isStriking) stride * 4.5f * heroScale else 0f
+        val shoulderTwistX = if (!isDodging && !isStriking) stride * 7.5f * heroScale else 0f
+        val leftShoulderBob = if (!isDodging && !isStriking) -stride * 6.0f * heroScale else 0f
+        val rightShoulderBob = if (!isDodging && !isStriking) stride * 6.0f * heroScale else 0f
 
         val torsoPath = Path().apply {
             moveTo(drawPx + leanX * 0.4f + shoulderTwistX - 42f * heroScale, shoulderY + 6f * heroScale + leftShoulderBob)
@@ -632,54 +717,67 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             brush = Brush.verticalGradient(listOf(lerpColor(uniformAccent, Color.White, 0.15f), uniformAccent))
         )
 
-        // 3. Left Arm Kinematics (Real Running Swing / Tomb Raider Tuck / Action-Star Brace & Balance)
+        // 3. Left Arm Kinematics (Exaggerated Running Swing Outside Silhouette / Tomb Raider Dive & Tuck / Action-Star Counterbalance)
         val leftShoulder = Offset(
             drawPx + leanX * 0.4f + shoulderTwistX - 38f * heroScale,
             shoulderY + 12f * heroScale + leftShoulderBob
         )
-        val leftArmDrive = stride // Opposite to left leg! Swings UP/FORWARD when right leg drives forward
+        val leftArmDrive = stride // Opposite to left leg! Pumps HIGH when right leg drives forward
         val leftElbow: Offset
         val leftHand: Offset
 
         when {
-            isDodging && tuckFactor > 0.25f -> {
-                // Arms tucked tightly across shins/chest during Tomb Raider somersault
-                leftElbow = Offset(drawPx - 36f * heroScale, shoulderY + 26f * heroScale)
+            isDiveLaunch -> {
+                // Tomb Raider swan-dive arms flung wide
+                leftElbow = Offset(leftShoulder.x - 28f * heroScale, leftShoulder.y - 12f * heroScale)
+                leftHand = Offset(leftShoulder.x - 46f * heroScale, leftShoulder.y - 34f * heroScale)
+            }
+            isTumbleMid -> {
+                // Arms wrapped tightly across shins during somersault
+                leftElbow = Offset(drawPx - 38f * heroScale, shoulderY + 24f * heroScale)
                 leftHand = Offset(drawPx - 14f * heroScale, shoulderY + 46f * heroScale)
             }
-            isDodging && dodgeT > 0.74f -> {
-                // Lara Croft 3-point superhero landing hand brace!
-                leftElbow = Offset(drawPx - 46f * heroScale, y - 92f * heroScale)
-                leftHand = Offset(drawPx - 42f * heroScale, y - 18f * heroScale)
+            isLandingCrouch -> {
+                // Lara Croft 3-point superhero landing hand braced straight onto the pavement!
+                leftElbow = Offset(drawPx - 48f * heroScale, y - 90f * heroScale)
+                leftHand = Offset(drawPx - 44f * heroScale, y - 10f * heroScale)
             }
             isRangedStrike -> {
-                if (comboMod == 0) {
-                    // Two-handed C-clamp tactical grip sweeping under weapon
-                    leftElbow = Offset(drawPx - 12f * heroScale, shoulderY + 26f * heroScale)
-                    leftHand = Offset(drawPx + 38f * heroScale, shoulderY + 24f * heroScale - snapPulse * 14f * heroScale)
-                } else {
-                    // Dramatic John Woo / Lara Croft flared off-hand counterbalance
-                    leftElbow = Offset(drawPx - 64f * heroScale, shoulderY + 14f * heroScale)
-                    leftHand = Offset(drawPx - 78f * heroScale, shoulderY - 8f * heroScale)
+                when (comboMod) {
+                    0 -> {
+                        // Two-handed C-clamp tactical grip sweeping up under weapon
+                        leftElbow = Offset(drawPx - 10f * heroScale, shoulderY + 24f * heroScale)
+                        leftHand = Offset(drawPx + 38f * heroScale, shoulderY + 16f * heroScale - snapPulse * 18f * heroScale)
+                    }
+                    1 -> {
+                        // Dramatic John Woo flared off-hand counterbalance
+                        leftElbow = Offset(drawPx - 68f * heroScale, shoulderY + 6f * heroScale)
+                        leftHand = Offset(drawPx - 88f * heroScale, shoulderY - 22f * heroScale)
+                    }
+                    else -> {
+                        // 360° Gun-Fu Spin counterbalance whip
+                        leftElbow = Offset(drawPx - 62f * heroScale, shoulderY + 14f * heroScale)
+                        leftHand = Offset(drawPx - 80f * heroScale, shoulderY - 8f * heroScale)
+                    }
                 }
             }
             isMeleeStrike -> {
-                // Martial-arts off-hand guard / counterbalance whip
-                leftElbow = Offset(drawPx - 58f * heroScale, shoulderY + 18f * heroScale)
-                leftHand = Offset(drawPx - 72f * heroScale, shoulderY - 10f * heroScale * strikeEase)
+                // Martial-arts off-hand guard / whip counterbalance
+                leftElbow = Offset(drawPx - 62f * heroScale, shoulderY + 12f * heroScale)
+                leftHand = Offset(drawPx - 82f * heroScale, shoulderY - 18f * heroScale * strikeEase)
             }
             else -> {
-                // Real Running Arm Swing!
+                // Real Running Arm Swing! Kept clearly outside the backpack silhouette so every pump reads crisply from behind
                 val lArmFwd = max(0f, leftArmDrive)
                 val lArmBack = max(0f, -leftArmDrive)
-                val pumpScale = if (uiState.isSprinting) 1.24f else 0.92f
+                val pumpScale = if (uiState.isSprinting) 1.25f else 1.0f
                 leftElbow = Offset(
-                    leftShoulder.x - 10f * heroScale + lArmFwd * 10f * heroScale - lArmBack * 16f * heroScale * pumpScale,
-                    leftShoulder.y + 30f * heroScale - lArmFwd * 7f * heroScale - lArmBack * 13f * heroScale * pumpScale
+                    leftShoulder.x - 16f * heroScale - lArmBack * 20f * heroScale * pumpScale,
+                    leftShoulder.y + 24f * heroScale - lArmFwd * 6f * heroScale - lArmBack * 18f * heroScale * pumpScale
                 )
                 leftHand = Offset(
-                    leftShoulder.x + 2f * heroScale + lArmFwd * 20f * heroScale * pumpScale - lArmBack * 14f * heroScale * pumpScale,
-                    leftShoulder.y + 44f * heroScale - lArmFwd * 34f * heroScale * pumpScale - lArmBack * 20f * heroScale * pumpScale
+                    leftShoulder.x - 10f * heroScale - lArmBack * 18f * heroScale * pumpScale,
+                    leftShoulder.y + 38f * heroScale - lArmFwd * 48f * heroScale * pumpScale - lArmBack * 22f * heroScale * pumpScale
                 )
             }
         }
@@ -708,8 +806,8 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
 
         // Handheld Flashlight & Warm Conical Beam (swings dynamically with left hand while running!)
         if (!isDodging) {
-            val swingBeamX = if (isStriking) 0f else (leftHand.x - leftShoulder.x) * 1.15f
-            val beamDirX = drawPx + (curve.turnDir * 42f - 28f) * heroScale + swingBeamX
+            val swingBeamX = if (isStriking) 0f else (leftHand.x - leftShoulder.x) * 1.1f
+            val beamDirX = drawPx + (curve.turnDir * 42f - 32f) * heroScale + swingBeamX
             val beamFarY = y - 165f * heroScale
             val flashlightCone = Path().apply {
                 moveTo(leftHand.x, leftHand.y - 4f * heroScale)
@@ -839,7 +937,7 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             style = Stroke(width = 3.2f * heroScale, cap = StrokeCap.Round)
         )
         if (!isMale) {
-            val tailSway = (sin(gaitPhase) * 9f + (if (isStriking) 14f * strikeEase else 0f)) * heroScale
+            val tailSway = (sin(gaitPhase) * 12f + (if (isStriking) 18f * strikeEase else 0f)) * heroScale
             val ponytailPath = Path().apply {
                 moveTo(headCenter.x - 6f * heroScale, headCenter.y + 4f * heroScale)
                 quadraticTo(headCenter.x + 12f * heroScale + tailSway, headCenter.y + 18f * heroScale, headCenter.x + 4f * heroScale + tailSway, headCenter.y + 42f * heroScale)
@@ -857,60 +955,69 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             )
         }
 
-        // 6. Right Arm Kinematics (Real Running Swing / Tomb Raider Tuck / Action-Star Strike & Gun Recoil)
+        // 6. Right Arm Kinematics (Exaggerated Running Swing Outside Silhouette / Tomb Raider Dive & Landing / Action-Star Strike & Gun Recoil)
         val rightShoulder = Offset(
             drawPx + leanX * 0.4f + shoulderTwistX + 38f * heroScale,
             shoulderY + 12f * heroScale + rightShoulderBob
         )
-        val rightArmDrive = -stride // Opposite to right leg! Swings UP/FORWARD when left leg drives forward
+        val rightArmDrive = -stride // Opposite to right leg! Pumps HIGH when left leg drives forward
         val rightElbow: Offset
         val handEnd: Offset
 
         when {
-            isDodging && tuckFactor > 0.25f -> {
-                rightElbow = Offset(drawPx + 36f * heroScale, shoulderY + 26f * heroScale)
+            isDiveLaunch -> {
+                rightElbow = Offset(rightShoulder.x + 28f * heroScale, rightShoulder.y - 12f * heroScale)
+                handEnd = Offset(rightShoulder.x + 46f * heroScale, rightShoulder.y - 34f * heroScale)
+            }
+            isTumbleMid -> {
+                rightElbow = Offset(drawPx + 38f * heroScale, shoulderY + 24f * heroScale)
                 handEnd = Offset(drawPx + 14f * heroScale, shoulderY + 46f * heroScale)
+            }
+            isLandingCrouch -> {
+                // Weapon arm cocked out aggressively on superhero landing
+                rightElbow = Offset(drawPx + 58f * heroScale, shoulderY + 18f * heroScale)
+                handEnd = Offset(drawPx + 76f * heroScale, shoulderY + 4f * heroScale)
             }
             isRangedStrike -> {
                 // Action-Star Gun Aim + Crisp Muzzle Recoil Whip!
-                val recoilKick = snapPulse * 18f * heroScale
-                val aimX = if (comboMod == 0) drawPx + 42f * heroScale else drawPx + 58f * heroScale
-                rightElbow = Offset(drawPx + 52f * heroScale, shoulderY + 18f * heroScale - recoilKick * 0.4f)
-                handEnd = Offset(aimX, shoulderY + 22f * heroScale - recoilKick)
+                val recoilKick = snapPulse * 22f * heroScale
+                val aimX = if (comboMod == 0) drawPx + 42f * heroScale else drawPx + 66f * heroScale
+                rightElbow = Offset(drawPx + 56f * heroScale, shoulderY + 16f * heroScale - recoilKick * 0.45f)
+                handEnd = Offset(aimX, shoulderY + 16f * heroScale - recoilKick)
             }
             isMeleeStrike -> {
-                // Dynamic 3-Combo Melee Slash Arm Arc
+                // Dynamic 3-Combo Action-Star Slash Arm Arc
                 val sweep = (strikeT * 2f - 1f) // -1..+1
                 when (comboMod) {
                     0 -> {
-                        // Diagonal Power Overhead-to-Lower-Left Cleave
-                        rightElbow = Offset(drawPx + (54f - 28f * strikeT) * heroScale, shoulderY + (-4f + 26f * strikeT) * heroScale)
-                        handEnd = Offset(drawPx + (64f - 88f * strikeT) * heroScale, shoulderY + (-26f + 62f * strikeT) * heroScale)
+                        // Flying Jump-Step Overhead-to-Lower-Left Power Cleave
+                        rightElbow = Offset(drawPx + (60f - 34f * strikeT) * heroScale, shoulderY + (-18f + 42f * strikeT) * heroScale)
+                        handEnd = Offset(drawPx + (74f - 104f * strikeT) * heroScale, shoulderY + (-46f + 88f * strikeT) * heroScale)
                     }
                     1 -> {
-                        // Reverse Backhand Horizontal Cross-Sweep
-                        rightElbow = Offset(drawPx + (10f + 50f * strikeT) * heroScale, shoulderY + 20f * heroScale)
-                        handEnd = Offset(drawPx + (-36f + 114f * strikeT) * heroScale, shoulderY + (28f - 22f * sweep) * heroScale)
+                        // Deep Horse-Stance Horizontal Cross-Sweep
+                        rightElbow = Offset(drawPx + (8f + 58f * strikeT) * heroScale, shoulderY + 18f * heroScale)
+                        handEnd = Offset(drawPx + (-44f + 128f * strikeT) * heroScale, shoulderY + (26f - 28f * sweep) * heroScale)
                     }
                     else -> {
-                        // 360° Whirlwind Strike Outstretched Arm
-                        rightElbow = Offset(drawPx + 56f * heroScale, shoulderY + 10f * heroScale)
-                        handEnd = Offset(drawPx + 76f * heroScale, shoulderY + 6f * heroScale)
+                        // 360° Whirlwind Tornado Strike Outstretched Arm
+                        rightElbow = Offset(drawPx + 60f * heroScale, shoulderY + 6f * heroScale)
+                        handEnd = Offset(drawPx + 84f * heroScale, shoulderY + 2f * heroScale)
                     }
                 }
             }
             else -> {
-                // Real Running Arm Swing!
+                // Real Running Arm Swing! Kept clearly outside torso/backpack silhouette so weapon & arm swing reads vividly
                 val rArmFwd = max(0f, rightArmDrive)
                 val rArmBack = max(0f, -rightArmDrive)
-                val pumpScale = if (uiState.isSprinting) 1.24f else 0.92f
+                val pumpScale = if (uiState.isSprinting) 1.25f else 1.0f
                 rightElbow = Offset(
-                    rightShoulder.x + 10f * heroScale - rArmFwd * 10f * heroScale + rArmBack * 16f * heroScale * pumpScale,
-                    rightShoulder.y + 30f * heroScale - rArmFwd * 7f * heroScale - rArmBack * 13f * heroScale * pumpScale
+                    rightShoulder.x + 16f * heroScale + rArmBack * 20f * heroScale * pumpScale,
+                    rightShoulder.y + 24f * heroScale - rArmFwd * 6f * heroScale - rArmBack * 18f * heroScale * pumpScale
                 )
                 handEnd = Offset(
-                    rightShoulder.x - 2f * heroScale - rArmFwd * 20f * heroScale * pumpScale + rArmBack * 14f * heroScale * pumpScale,
-                    rightShoulder.y + 44f * heroScale - rArmFwd * 34f * heroScale * pumpScale - rArmBack * 20f * heroScale * pumpScale
+                    rightShoulder.x + 10f * heroScale + rArmBack * 18f * heroScale * pumpScale,
+                    rightShoulder.y + 38f * heroScale - rArmFwd * 48f * heroScale * pumpScale - rArmBack * 22f * heroScale * pumpScale
                 )
             }
         }
@@ -939,11 +1046,11 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
 
         // 7. Held Weapon & Action-Star Weapon FX (with barrel-aligned muzzle flash inside transform)
         val weaponSwingTilt = when {
-            isMeleeStrike && comboMod == 0 -> -58f * strikeT + 14f
-            isMeleeStrike && comboMod == 1 -> 64f * strikeT - 28f
-            isMeleeStrike -> 26f
-            isRangedStrike -> -snapPulse * 24f
-            else -> rightArmDrive * (if (uiState.isSprinting) 20f else 13f)
+            isMeleeStrike && comboMod == 0 -> -66f * strikeT + 18f
+            isMeleeStrike && comboMod == 1 -> 72f * strikeT - 32f
+            isMeleeStrike -> 28f
+            isRangedStrike -> -snapPulse * 28f
+            else -> rightArmDrive * (if (uiState.isSprinting) 26f else 16f)
         }
 
         withTransform({
@@ -951,37 +1058,59 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
         }) {
             var muzzleTip = Offset(handEnd.x + 8f * heroScale, handEnd.y - 38f * heroScale)
             when (weapon) {
-                WeaponType.IRON_BAR -> {
-                    val tip = Offset(handEnd.x + 26f * heroScale, handEnd.y - 72f * heroScale)
+                WeaponType.AUTOMATIC_RIFLE -> {
                     drawLine(
-                        brush = Brush.linearGradient(listOf(Color(0xFF64748B), Color(0xFFF8FAFC), Color(0xFF475569))),
-                        start = handEnd,
-                        end = tip,
-                        strokeWidth = 10f * heroScale,
+                        brush = Brush.linearGradient(listOf(Color(0xFF334155), Color(0xFF0F172A))),
+                        start = Offset(handEnd.x - 22f * heroScale, handEnd.y + 12f * heroScale),
+                        end = Offset(handEnd.x + 12f * heroScale, handEnd.y - 68f * heroScale),
+                        strokeWidth = 13f * heroScale,
                         cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = OutbreakRed,
-                        start = tip,
-                        end = Offset(tip.x + 15f * heroScale, tip.y + 9f * heroScale),
-                        strokeWidth = 9f * heroScale,
+                        color = HazardGold.copy(alpha = 0.85f),
+                        start = Offset(handEnd.x - 2f * heroScale, handEnd.y - 26f * heroScale),
+                        end = Offset(handEnd.x + 15f * heroScale, handEnd.y - 76f * heroScale),
+                        strokeWidth = 5f * heroScale,
                         cap = StrokeCap.Round
                     )
+                    muzzleTip = Offset(handEnd.x + 15f * heroScale, handEnd.y - 80f * heroScale)
                 }
-                WeaponType.PISTOL -> {
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(listOf(Color(0xFF64748B), Color(0xFF0F172A))),
-                        topLeft = Offset(handEnd.x - 5f * heroScale, handEnd.y - 32f * heroScale),
-                        size = Size(16f * heroScale, 32f * heroScale),
-                        cornerRadius = CornerRadius(4f, 4f)
+                WeaponType.LASER_RIFLE -> {
+                    drawLine(
+                        brush = Brush.linearGradient(listOf(Color(0xFFE2E8F0), Color(0xFF334155))),
+                        start = Offset(handEnd.x - 24f * heroScale, handEnd.y + 12f * heroScale),
+                        end = Offset(handEnd.x + 12f * heroScale, handEnd.y - 72f * heroScale),
+                        strokeWidth = 14f * heroScale,
+                        cap = StrokeCap.Round
                     )
                     drawLine(
-                        color = ToxicLime.copy(alpha = 0.75f),
-                        start = Offset(handEnd.x + 3f * heroScale, handEnd.y - 30f * heroScale),
-                        end = Offset(handEnd.x + 3f * heroScale, handEnd.y - 16f * heroScale),
-                        strokeWidth = 2.5f * heroScale
+                        color = Color(0xFF22D3EE),
+                        start = Offset(handEnd.x - 8f * heroScale, handEnd.y - 16f * heroScale),
+                        end = Offset(handEnd.x + 15f * heroScale, handEnd.y - 78f * heroScale),
+                        strokeWidth = 6f * heroScale,
+                        cap = StrokeCap.Round
                     )
-                    muzzleTip = Offset(handEnd.x + 3f * heroScale, handEnd.y - 36f * heroScale)
+                    drawCircle(
+                        color = Color(0xFF67E8F9),
+                        radius = 7f * heroScale,
+                        center = Offset(handEnd.x + 15f * heroScale, handEnd.y - 78f * heroScale)
+                    )
+                    muzzleTip = Offset(handEnd.x + 15f * heroScale, handEnd.y - 82f * heroScale)
+                }
+                WeaponType.MISSILE_LAUNCHER -> {
+                    drawLine(
+                        brush = Brush.linearGradient(listOf(Color(0xFF65A30D), Color(0xFF365314))),
+                        start = Offset(handEnd.x - 16f * heroScale, handEnd.y + 16f * heroScale),
+                        end = Offset(handEnd.x + 10f * heroScale, handEnd.y - 92f * heroScale),
+                        strokeWidth = 22f * heroScale,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = OutbreakRed,
+                        radius = 10f * heroScale,
+                        center = Offset(handEnd.x + 10f * heroScale, handEnd.y - 92f * heroScale)
+                    )
+                    muzzleTip = Offset(handEnd.x + 10f * heroScale, handEnd.y - 98f * heroScale)
                 }
                 WeaponType.RIFLE -> {
                     drawLine(
@@ -1000,64 +1129,38 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
                     )
                     muzzleTip = Offset(handEnd.x + 16f * heroScale, handEnd.y - 80f * heroScale)
                 }
-                WeaponType.MERALS_CROSSBOW -> {
-                    drawLine(
-                        color = Color(0xFF78350F),
-                        start = handEnd,
-                        end = Offset(handEnd.x + 6f * heroScale, handEnd.y - 48f * heroScale),
-                        strokeWidth = 9f * heroScale,
-                        cap = StrokeCap.Round
-                    )
-                    drawArc(
-                        color = ToxicLime,
-                        startAngle = 200f,
-                        sweepAngle = 140f,
-                        useCenter = false,
-                        topLeft = Offset(handEnd.x - 24f * heroScale, handEnd.y - 58f * heroScale),
-                        size = Size(60f * heroScale, 32f * heroScale),
-                        style = Stroke(width = 6f * heroScale, cap = StrokeCap.Round)
-                    )
-                    muzzleTip = Offset(handEnd.x + 6f * heroScale, handEnd.y - 54f * heroScale)
-                }
-                WeaponType.BAZOOKA -> {
-                    drawLine(
-                        brush = Brush.linearGradient(listOf(Color(0xFF65A30D), Color(0xFF365314))),
-                        start = Offset(handEnd.x - 16f * heroScale, handEnd.y + 16f * heroScale),
-                        end = Offset(handEnd.x + 10f * heroScale, handEnd.y - 92f * heroScale),
-                        strokeWidth = 22f * heroScale,
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(
-                        color = OutbreakRed,
-                        radius = 10f * heroScale,
-                        center = Offset(handEnd.x + 10f * heroScale, handEnd.y - 92f * heroScale)
-                    )
-                    muzzleTip = Offset(handEnd.x + 10f * heroScale, handEnd.y - 98f * heroScale)
-                }
                 WeaponType.TANK, null -> {}
             }
 
             if (isRangedStrike) {
-                val flashAlpha = (1f - strikeT * 1.15f).coerceIn(0f, 1f)
+                val flashAlpha = (1f - strikeT * 1.05f).coerceIn(0f, 1f)
                 if (flashAlpha > 0.05f) {
-                    val flashR = 34f * heroScale * (0.7f + 0.5f * snapPulse)
+                    val isLaser = weapon?.isLaser == true
+                    val flashCore = if (isLaser) Color(0xFF67E8F9) else HazardGold
+                    val flashR = 38f * heroScale * (0.75f + 0.55f * snapPulse)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White.copy(alpha = flashAlpha), HazardGold.copy(alpha = flashAlpha * 0.85f), Color.Transparent),
+                            colors = listOf(Color.White.copy(alpha = flashAlpha), flashCore.copy(alpha = flashAlpha * 0.9f), Color.Transparent),
                             center = muzzleTip,
                             radius = flashR
                         ),
                         radius = flashR,
                         center = muzzleTip
                     )
+                    drawCircle(
+                        color = (if (isLaser) Color(0xFF22D3EE) else Color(0xFFFFFBEB)).copy(alpha = flashAlpha * 0.55f),
+                        radius = flashR * (0.65f + strikeT * 0.7f),
+                        center = muzzleTip,
+                        style = Stroke(width = 2.8f * heroScale)
+                    )
                     for (ray in 0..5) {
                         val ang = (ray * 60f + uiState.strikeCombo * 22f) * (PI / 180.0)
-                        val rLen = flashR * (if (ray % 2 == 0) 1.35f else 0.85f)
+                        val rLen = flashR * (if (ray % 2 == 0) 1.45f else 0.9f)
                         drawLine(
-                            color = Color(0xFFFFFBEB).copy(alpha = flashAlpha),
+                            color = (if (isLaser) Color(0xFFE0F2FE) else Color(0xFFFFFBEB)).copy(alpha = flashAlpha),
                             start = muzzleTip,
                             end = Offset(muzzleTip.x + cos(ang).toFloat() * rLen, muzzleTip.y + sin(ang).toFloat() * rLen),
-                            strokeWidth = 3.2f * heroScale,
+                            strokeWidth = 3.6f * heroScale,
                             cap = StrokeCap.Round
                         )
                     }
@@ -1068,13 +1171,13 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
         // Action-Star Ejected Shell & Multi-Band Melee Slash Trails
         if (isStriking) {
             if (isRangedStrike) {
-                if (weapon == WeaponType.PISTOL || weapon == WeaponType.RIFLE) {
-                    val shellX = handEnd.x + (18f + strikeT * 62f) * heroScale
-                    val shellY = handEnd.y - (26f + sin(strikeT * PI).toFloat() * 32f - strikeT * 18f) * heroScale
+                if (weapon == WeaponType.AUTOMATIC_RIFLE || weapon == WeaponType.RIFLE) {
+                    val shellX = handEnd.x + (18f + strikeT * 74f) * heroScale
+                    val shellY = handEnd.y - (26f + sin(strikeT * PI).toFloat() * 42f - strikeT * 22f) * heroScale
                     drawRoundRect(
                         color = HazardGold.copy(alpha = (1f - strikeT).coerceIn(0f, 1f)),
                         topLeft = Offset(shellX, shellY),
-                        size = Size(8f * heroScale, 4f * heroScale),
+                        size = Size(9f * heroScale, 4.5f * heroScale),
                         cornerRadius = CornerRadius(1.5f, 1.5f)
                     )
                 }
@@ -1083,62 +1186,62 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
                 when (comboMod) {
                     0 -> {
                         drawArc(
-                            color = Color(0xFF67E8F9).copy(alpha = 0.88f * slashAlpha),
-                            startAngle = -155f,
-                            sweepAngle = 135f,
+                            color = Color(0xFF67E8F9).copy(alpha = 0.90f * slashAlpha),
+                            startAngle = -160f,
+                            sweepAngle = 145f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 82f * heroScale, y - 224f * heroScale),
-                            size = Size(168f * heroScale, 118f * heroScale),
-                            style = Stroke(width = 11f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 88f * heroScale, y - 232f * heroScale),
+                            size = Size(180f * heroScale, 128f * heroScale),
+                            style = Stroke(width = 12f * heroScale, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = Color.White.copy(alpha = 0.92f * slashAlpha),
-                            startAngle = -140f,
-                            sweepAngle = 110f,
+                            color = Color.White.copy(alpha = 0.94f * slashAlpha),
+                            startAngle = -145f,
+                            sweepAngle = 120f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 76f * heroScale, y - 216f * heroScale),
-                            size = Size(156f * heroScale, 104f * heroScale),
-                            style = Stroke(width = 5f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 80f * heroScale, y - 222f * heroScale),
+                            size = Size(164f * heroScale, 112f * heroScale),
+                            style = Stroke(width = 5.5f * heroScale, cap = StrokeCap.Round)
                         )
                     }
                     1 -> {
                         drawArc(
-                            color = Color(0xFF38BDF8).copy(alpha = 0.88f * slashAlpha),
+                            color = Color(0xFF38BDF8).copy(alpha = 0.90f * slashAlpha),
                             startAngle = -195f,
-                            sweepAngle = 155f,
+                            sweepAngle = 165f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 90f * heroScale, y - 196f * heroScale),
-                            size = Size(180f * heroScale, 86f * heroScale),
-                            style = Stroke(width = 11f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 96f * heroScale, y - 202f * heroScale),
+                            size = Size(192f * heroScale, 92f * heroScale),
+                            style = Stroke(width = 12f * heroScale, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = Color.White.copy(alpha = 0.90f * slashAlpha),
+                            color = Color.White.copy(alpha = 0.92f * slashAlpha),
                             startAngle = -180f,
-                            sweepAngle = 130f,
+                            sweepAngle = 138f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 82f * heroScale, y - 190f * heroScale),
-                            size = Size(164f * heroScale, 76f * heroScale),
-                            style = Stroke(width = 4.5f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 88f * heroScale, y - 194f * heroScale),
+                            size = Size(176f * heroScale, 80f * heroScale),
+                            style = Stroke(width = 5f * heroScale, cap = StrokeCap.Round)
                         )
                     }
                     else -> {
                         drawArc(
-                            color = Color(0xFF67E8F9).copy(alpha = 0.90f * slashAlpha),
+                            color = Color(0xFF67E8F9).copy(alpha = 0.92f * slashAlpha),
                             startAngle = 0f,
-                            sweepAngle = 290f,
+                            sweepAngle = 305f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 96f * heroScale, y - 178f * heroScale),
-                            size = Size(192f * heroScale, 132f * heroScale),
-                            style = Stroke(width = 10f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 102f * heroScale, y - 182f * heroScale),
+                            size = Size(204f * heroScale, 140f * heroScale),
+                            style = Stroke(width = 11f * heroScale, cap = StrokeCap.Round)
                         )
                         drawArc(
-                            color = Color.White.copy(alpha = 0.85f * slashAlpha),
+                            color = Color.White.copy(alpha = 0.88f * slashAlpha),
                             startAngle = 35f,
-                            sweepAngle = 220f,
+                            sweepAngle = 235f,
                             useCenter = false,
-                            topLeft = Offset(drawPx - 84f * heroScale, y - 168f * heroScale),
-                            size = Size(168f * heroScale, 114f * heroScale),
-                            style = Stroke(width = 4.5f * heroScale, cap = StrokeCap.Round)
+                            topLeft = Offset(drawPx - 88f * heroScale, y - 170f * heroScale),
+                            size = Size(176f * heroScale, 120f * heroScale),
+                            style = Stroke(width = 5f * heroScale, cap = StrokeCap.Round)
                         )
                     }
                 }
@@ -1150,90 +1253,129 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
 private fun DrawScope.drawForegroundRealisticTank(
     px: Float,
     y: Float,
-    heroScale: Float,
+    tankHalfW: Float,
+    tankScale: Float,
     isMale: Boolean,
     uniformAccent: Color,
     strikeAnimTimer: Float,
     time: Float
 ) {
-    val rumble = sin(time * 28f) * 2.2f * heroScale
+    val rumble = sin(time * 28f) * 2.5f * tankScale
     val ty = y + rumble
 
-    // Articulated Armored Treads with Cleats
+    // Giant Armored Treads Occupying Left & Right Road Edges!
+    val treadW = (tankHalfW * 0.34f).coerceAtLeast(36f * tankScale)
+    val treadH = 98f * tankScale
     for (side in listOf(-1f, 1f)) {
-        val tx = px + side * 48f * heroScale - 20f * heroScale
+        val tx = if (side < 0f) px - tankHalfW else px + tankHalfW - treadW
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF0F172A))),
-            topLeft = Offset(tx, ty - 76f * heroScale),
-            size = Size(40f * heroScale, 74f * heroScale),
-            cornerRadius = CornerRadius(12f * heroScale, 12f * heroScale)
+            brush = Brush.verticalGradient(listOf(Color(0xFF475569), Color(0xFF1E293B), Color(0xFF090D16))),
+            topLeft = Offset(tx, ty - treadH),
+            size = Size(treadW, treadH),
+            cornerRadius = CornerRadius(14f * tankScale, 14f * tankScale)
         )
-        for (cleat in 0..4) {
-            val cy = ty - 68f * heroScale + cleat * 14f * heroScale + ((time * 40f) % 14f) * heroScale
-            if (cy < ty - 8f * heroScale) {
+        drawRoundRect(
+            color = Color(0xFF94A3B8).copy(alpha = 0.25f),
+            topLeft = Offset(tx + 3f * tankScale, ty - treadH + 3f * tankScale),
+            size = Size(treadW - 6f * tankScale, treadH - 6f * tankScale),
+            cornerRadius = CornerRadius(12f * tankScale, 12f * tankScale),
+            style = Stroke(width = 2.2f * tankScale)
+        )
+        for (cleat in 0..5) {
+            val cy = ty - treadH + 10f * tankScale + cleat * 15f * tankScale + ((time * 54f) % 15f) * tankScale
+            if (cy < ty - 8f * tankScale) {
                 drawLine(
-                    color = Color(0xFF94A3B8).copy(alpha = 0.4f),
-                    start = Offset(tx + 4f * heroScale, cy),
-                    end = Offset(tx + 36f * heroScale, cy),
-                    strokeWidth = 2.5f * heroScale
+                    color = Color(0xFFCBD5E1).copy(alpha = 0.48f),
+                    start = Offset(tx + 5f * tankScale, cy),
+                    end = Offset(tx + treadW - 5f * tankScale, cy),
+                    strokeWidth = 3f * tankScale,
+                    cap = StrokeCap.Round
                 )
             }
         }
     }
 
-    // Sloped Reactive-Armor Hull & Beveled Turret
+    // Massive Full-Width Reactive-Armor Hull
+    val hullHalfW = tankHalfW * 0.84f
+    val hullH = 92f * tankScale
     drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF65A30D), Color(0xFF365314), Color(0xFF1A2E05))),
-        topLeft = Offset(px - 56f * heroScale, ty - 92f * heroScale),
-        size = Size(112f * heroScale, 78f * heroScale),
-        cornerRadius = CornerRadius(16f * heroScale, 16f * heroScale)
+        brush = Brush.verticalGradient(listOf(Color(0xFF65A30D), Color(0xFF3F6212), Color(0xFF1A2E05))),
+        topLeft = Offset(px - hullHalfW, ty - hullH - 10f * tankScale),
+        size = Size(hullHalfW * 2f, hullH),
+        cornerRadius = CornerRadius(18f * tankScale, 18f * tankScale)
     )
+    // Rear Exhaust Ports & Twin Red Brake Lights
+    for (side in listOf(-1f, 1f)) {
+        drawRoundRect(
+            color = Color(0xFF0F172A),
+            topLeft = Offset(px + side * hullHalfW * 0.62f - 18f * tankScale, ty - 44f * tankScale),
+            size = Size(36f * tankScale, 16f * tankScale),
+            cornerRadius = CornerRadius(4f * tankScale, 4f * tankScale)
+        )
+        drawCircle(
+            color = OutbreakRed,
+            radius = 6f * tankScale,
+            center = Offset(px + side * hullHalfW * 0.82f, ty - 68f * tankScale)
+        )
+    }
+
+    // Wide Beveled Armored Turret & Heavy Cannon Barrel
+    val turretHalfW = tankHalfW * 0.56f
+    val turretH = 62f * tankScale
     drawRoundRect(
-        brush = Brush.verticalGradient(listOf(Color(0xFF84CC16), Color(0xFF4D7C0F))),
-        topLeft = Offset(px - 38f * heroScale, ty - 134f * heroScale),
-        size = Size(76f * heroScale, 52f * heroScale),
-        cornerRadius = CornerRadius(18f * heroScale, 18f * heroScale)
+        brush = Brush.verticalGradient(listOf(Color(0xFF84CC16), Color(0xFF4D7C0F), Color(0xFF365314))),
+        topLeft = Offset(px - turretHalfW, ty - 148f * tankScale),
+        size = Size(turretHalfW * 2f, turretH),
+        cornerRadius = CornerRadius(22f * tankScale, 22f * tankScale)
     )
     drawLine(
-        color = Color.White.copy(alpha = 0.35f),
-        start = Offset(px - 30f * heroScale, ty - 132f * heroScale),
-        end = Offset(px + 30f * heroScale, ty - 132f * heroScale),
-        strokeWidth = 2.5f * heroScale,
+        color = Color.White.copy(alpha = 0.38f),
+        start = Offset(px - turretHalfW * 0.82f, ty - 145f * tankScale),
+        end = Offset(px + turretHalfW * 0.82f, ty - 145f * tankScale),
+        strokeWidth = 3.2f * tankScale,
         cap = StrokeCap.Round
     )
 
-    val recoil = if (strikeAnimTimer > 0f) 14f * heroScale else 0f
+    val recoil = if (strikeAnimTimer > 0f) 18f * tankScale else 0f
+    val muzzleY = ty - 246f * tankScale + recoil
     drawLine(
-        brush = Brush.horizontalGradient(listOf(Color(0xFF365314), Color(0xFF84CC16), Color(0xFF1A2E05))),
-        start = Offset(px, ty - 126f * heroScale),
-        end = Offset(px, ty - 208f * heroScale + recoil),
-        strokeWidth = 18f * heroScale,
+        brush = Brush.horizontalGradient(listOf(Color(0xFF365314), Color(0xFFA3E635), Color(0xFF1A2E05))),
+        start = Offset(px, ty - 138f * tankScale),
+        end = Offset(px, muzzleY),
+        strokeWidth = 24f * tankScale,
         cap = StrokeCap.Round
     )
+    drawRoundRect(
+        color = Color(0xFF1E293B),
+        topLeft = Offset(px - 17f * tankScale, muzzleY - 8f * tankScale),
+        size = Size(34f * tankScale, 16f * tankScale),
+        cornerRadius = CornerRadius(4f * tankScale, 4f * tankScale)
+    )
 
+    // Commander Hatch with Osias
     drawCircle(
-        brush = Brush.radialGradient(listOf(Color(0xFFECC094), Color(0xFFB87B48)), Offset(px - 4f * heroScale, ty - 155f * heroScale), 22f * heroScale),
-        radius = 20f * heroScale,
-        center = Offset(px, ty - 152f * heroScale)
+        brush = Brush.radialGradient(listOf(Color(0xFFECC094), Color(0xFFB87B48)), Offset(px - 4f * tankScale, ty - 165f * tankScale), 22f * tankScale),
+        radius = 19f * tankScale,
+        center = Offset(px, ty - 162f * tankScale)
     )
     drawArc(
         color = if (isMale) Color(0xFF1E293B) else uniformAccent,
         startAngle = 150f,
         sweepAngle = 240f,
         useCenter = true,
-        topLeft = Offset(px - 21f * heroScale, ty - 174f * heroScale),
-        size = Size(42f * heroScale, 36f * heroScale)
+        topLeft = Offset(px - 20f * tankScale, ty - 184f * tankScale),
+        size = Size(40f * tankScale, 36f * tankScale)
     )
 
     if (strikeAnimTimer > 0f) {
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color.White, HazardGold, Color.Transparent),
-                center = Offset(px, ty - 214f * heroScale),
-                radius = 38f * heroScale
+                colors = listOf(Color.White, HazardGold, OutbreakRed.copy(alpha = 0.65f), Color.Transparent),
+                center = Offset(px, muzzleY - 8f * tankScale),
+                radius = 52f * tankScale
             ),
-            radius = 38f * heroScale,
-            center = Offset(px, ty - 214f * heroScale)
+            radius = 52f * tankScale,
+            center = Offset(px, muzzleY - 8f * tankScale)
         )
     }
 }
@@ -1432,6 +1574,7 @@ private fun DrawScope.drawPerspectivePickup(
     val badgeColor = when {
         pickup.isWaterSupply -> Color(0xFF0EA5E9)
         pickup.weapon?.isTank == true -> Color(0xFF65A30D)
+        pickup.weapon?.isLaser == true -> Color(0xFF06B6D4)
         pickup.weapon?.isExplosive == true -> OutbreakRed
         else -> HazardAmber
     }
@@ -1472,16 +1615,7 @@ private fun DrawScope.drawPerspectivePickup(
         )
     } else {
         when (pickup.weapon) {
-            WeaponType.IRON_BAR -> {
-                drawLine(
-                    color = Color(0xFFF1F5F9),
-                    start = Offset(cx - 12f * scale, y + 10f * scale),
-                    end = Offset(cx + 12f * scale, y - 10f * scale),
-                    strokeWidth = 7f * scale,
-                    cap = StrokeCap.Round
-                )
-            }
-            WeaponType.PISTOL, WeaponType.RIFLE -> {
+            WeaponType.AUTOMATIC_RIFLE, WeaponType.RIFLE -> {
                 drawRoundRect(
                     color = Color(0xFF0F172A),
                     topLeft = Offset(cx - 13f * scale, y - 5f * scale),
@@ -1489,24 +1623,32 @@ private fun DrawScope.drawPerspectivePickup(
                     cornerRadius = CornerRadius(3f, 3f)
                 )
             }
-            WeaponType.MERALS_CROSSBOW -> {
-                drawArc(
-                    color = Color.White,
-                    startAngle = 200f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(cx - 13f * scale, y - 10f * scale),
-                    size = Size(26f * scale, 20f * scale),
-                    style = Stroke(width = 5f * scale, cap = StrokeCap.Round)
+            WeaponType.LASER_RIFLE -> {
+                drawLine(
+                    color = Color(0xFFE0F2FE),
+                    start = Offset(cx - 13f * scale, y + 7f * scale),
+                    end = Offset(cx + 13f * scale, y - 7f * scale),
+                    strokeWidth = 7.5f * scale,
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = Color(0xFF67E8F9),
+                    radius = 5f * scale,
+                    center = Offset(cx + 11f * scale, y - 6f * scale)
                 )
             }
-            WeaponType.BAZOOKA -> {
+            WeaponType.MISSILE_LAUNCHER -> {
                 drawLine(
                     color = Color(0xFF1E293B),
                     start = Offset(cx - 14f * scale, y + 8f * scale),
                     end = Offset(cx + 14f * scale, y - 8f * scale),
                     strokeWidth = 10f * scale,
                     cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = HazardGold,
+                    radius = 4.5f * scale,
+                    center = Offset(cx + 13f * scale, y - 8f * scale)
                 )
             }
             WeaponType.TANK -> {
@@ -1562,36 +1704,56 @@ private fun DrawScope.drawPerspectiveProjectile(
 ) {
     val y = projectY(proj.zPos, horizonY, h) - 36f * scaleAt(proj.zPos)
     val cx = roadCenterX(proj.zPos, curve) +
-        laneNorm(proj.lane) * halfRoadWidth(proj.zPos, w)
+        proj.xNorm * halfRoadWidth(proj.zPos, w)
     val scale = scaleAt(proj.zPos) * (h / 560f).coerceIn(0.8f, 1.5f)
 
     when {
         proj.weapon.isTank -> {
             drawCircle(
-                brush = Brush.radialGradient(listOf(Color.White, HazardGold, OutbreakRed), Offset(cx, y), 18f * scale),
-                radius = 18f * scale,
+                brush = Brush.radialGradient(listOf(Color.White, HazardGold, OutbreakRed), Offset(cx, y), 24f * scale),
+                radius = 24f * scale,
                 center = Offset(cx, y)
             )
         }
         proj.weapon.isExplosive -> {
             drawCircle(
-                brush = Brush.radialGradient(listOf(HazardGold, OutbreakRed, Color.Transparent), Offset(cx, y), 16f * scale),
-                radius = 16f * scale,
+                brush = Brush.radialGradient(listOf(Color.White, HazardGold, OutbreakRed, Color.Transparent), Offset(cx, y), 18f * scale),
+                radius = 18f * scale,
                 center = Offset(cx, y)
             )
-        }
-        proj.weapon == WeaponType.MERALS_CROSSBOW -> {
             drawLine(
-                color = ToxicLime,
-                start = Offset(cx, y + 14f * scale),
-                end = Offset(cx, y - 18f * scale),
-                strokeWidth = 5.5f * scale,
+                color = HazardAmber.copy(alpha = 0.8f),
+                start = Offset(cx, y + 6f * scale),
+                end = Offset(cx, y + 28f * scale),
+                strokeWidth = 7f * scale,
+                cap = StrokeCap.Round
+            )
+        }
+        proj.weapon.isLaser -> {
+            drawLine(
+                color = Color(0xFF22D3EE).copy(alpha = 0.55f),
+                start = Offset(cx, y + 22f * scale),
+                end = Offset(cx, y - 28f * scale),
+                strokeWidth = 11f * scale,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White,
+                start = Offset(cx, y + 18f * scale),
+                end = Offset(cx, y - 24f * scale),
+                strokeWidth = 4.5f * scale,
                 cap = StrokeCap.Round
             )
         }
         else -> {
-            drawCircle(color = HazardGold, radius = 7f * scale, center = Offset(cx, y))
-            drawCircle(color = Color.White, radius = 3.5f * scale, center = Offset(cx, y))
+            drawLine(
+                color = HazardGold,
+                start = Offset(cx, y + 12f * scale),
+                end = Offset(cx, y - 14f * scale),
+                strokeWidth = 5f * scale,
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = Color.White, radius = 3.5f * scale, center = Offset(cx, y - 10f * scale))
         }
     }
 }

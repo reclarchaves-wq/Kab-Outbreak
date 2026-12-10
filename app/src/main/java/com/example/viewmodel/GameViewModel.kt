@@ -1,5 +1,6 @@
 package com.example.viewmodel
 
+import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,6 +8,8 @@ import com.example.audio.CartoonSoundEffects
 import com.example.audio.ScaryVoiceNarrator
 import com.example.audio.SoundCue
 import com.example.data.GamePreferencesRepository
+import com.example.data.NetworkConnectivityMonitor
+import com.example.data.UpgradeAdManager
 import com.example.model.ChapterId
 import com.example.model.CharacterChoice
 import com.example.model.DisplayLayoutMode
@@ -14,10 +17,12 @@ import com.example.model.FloatingCallout
 import com.example.model.GameScreen
 import com.example.model.GameUiState
 import com.example.model.HazardPuddleEntity
+import com.example.model.PendingChapter2Action
 import com.example.model.PickupEntity
 import com.example.model.ProjectileEntity
 import com.example.model.StoryBeatBanner
 import com.example.model.WeaponType
+import com.example.model.WeaponUpgradeAdState
 import com.example.model.ZombieEntity
 import com.example.model.ZombieType
 import kotlinx.coroutines.Job
@@ -33,10 +38,14 @@ import kotlin.random.Random
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val prefsRepo = GamePreferencesRepository(application.applicationContext)
+    private val networkMonitor = NetworkConnectivityMonitor(application.applicationContext)
+    private val adManager = UpgradeAdManager(application.applicationContext)
     private val sfx = CartoonSoundEffects()
     private val narrator = ScaryVoiceNarrator(application.applicationContext)
 
-    private val _uiState = MutableStateFlow(GameUiState())
+    private val _uiState = MutableStateFlow(
+        GameUiState(isOnline = networkMonitor.isOnline.value)
+    )
     val uiState: StateFlow<GameUiState> = _uiState.asStateFlow()
     val isNarrating: StateFlow<Boolean> = narrator.isSpeaking
 
@@ -52,6 +61,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var dodgeCooldown = 0f
     private var lastSteerDir = 0f
     private var steerDirTimer = 0f
+    private var holdSteerDir = 0f
+    private var laneSnapActive = false
+    private var autoFireCooldown = 0f
+    private var autoShotSfxCounter = 0
 
     init {
         viewModelScope.launch {
@@ -72,6 +85,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             state.selectedCharacter
                         }
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online ->
+                adManager.initializeIfNeeded(online)
+                _uiState.update { state ->
+                    val lostMidChapter2 = !online &&
+                        state.currentScreen == GameScreen.PLAYING &&
+                        state.selectedChapter == ChapterId.CHAPTER_2 &&
+                        state.activeUpgradeAd == null
+                    if (lostMidChapter2) {
+                        state.copy(
+                            isOnline = false,
+                            isPaused = true,
+                            isSprinting = false,
+                            showOnlineRequiredDialog = true,
+                            pendingChapter2Action = PendingChapter2Action.RESUME_PLAYING
+                        )
+                    } else {
+                        state.copy(isOnline = online)
+                    }
                 }
             }
         }
@@ -109,8 +144,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startChapter(chapter: ChapterId) {
         sfx.play(SoundCue.CLICK)
+        val online = networkMonitor.refresh()
+        if (chapter == ChapterId.CHAPTER_2 && !online) {
+            _uiState.update {
+                it.copy(
+                    isOnline = false,
+                    showOnlineRequiredDialog = true,
+                    pendingChapter2Action = PendingChapter2Action.OPEN_PROLOGUE
+                )
+            }
+            return
+        }
         _uiState.update {
             it.copy(
+                isOnline = online,
+                showOnlineRequiredDialog = false,
+                pendingChapter2Action = null,
                 selectedChapter = chapter,
                 currentScreen = GameScreen.PROLOGUE,
                 prologueIndex = 0
@@ -121,6 +170,49 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun continueToChapter2() {
         startChapter(ChapterId.CHAPTER_2)
+    }
+
+    fun retryConnectionForChapter2() {
+        sfx.play(SoundCue.CLICK)
+        val online = networkMonitor.refresh()
+        _uiState.update { it.copy(isOnline = online) }
+        if (!online) return
+
+        val action = _uiState.value.pendingChapter2Action
+        _uiState.update {
+            it.copy(
+                showOnlineRequiredDialog = false,
+                pendingChapter2Action = null
+            )
+        }
+        when (action) {
+            PendingChapter2Action.OPEN_PROLOGUE -> startChapter(ChapterId.CHAPTER_2)
+            PendingChapter2Action.BEGIN_RUN -> startChapterRun()
+            PendingChapter2Action.RESUME_PLAYING -> {
+                _uiState.update { it.copy(isPaused = false) }
+            }
+            null -> Unit
+        }
+    }
+
+    fun dismissOnlineRequiredDialog() {
+        sfx.play(SoundCue.CLICK)
+        _uiState.update {
+            it.copy(
+                showOnlineRequiredDialog = false,
+                pendingChapter2Action = null
+            )
+        }
+    }
+
+    fun playChapter1Offline() {
+        _uiState.update {
+            it.copy(
+                showOnlineRequiredDialog = false,
+                pendingChapter2Action = null
+            )
+        }
+        startChapter(ChapterId.CHAPTER_1)
     }
 
     fun replayPrologueNarration() {
@@ -187,10 +279,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startChapterRun() {
+        val chapter = _uiState.value.selectedChapter
+        if (chapter == ChapterId.CHAPTER_2 && !networkMonitor.refresh()) {
+            sfx.play(SoundCue.CLICK)
+            _uiState.update {
+                it.copy(
+                    isOnline = false,
+                    showOnlineRequiredDialog = true,
+                    pendingChapter2Action = PendingChapter2Action.BEGIN_RUN
+                )
+            }
+            return
+        }
         sfx.play(SoundCue.PICKUP)
         stopGameLoop()
         val char = _uiState.value.selectedCharacter
-        val chapter = _uiState.value.selectedChapter
         lastWeaponSpawnWave = 0
         lastZombieSpawnWave = 0
         lastHazardSpawnTick = 0
@@ -201,24 +304,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         dodgeCooldown = 0f
         lastSteerDir = 0f
         steerDirTimer = 0f
+        holdSteerDir = 0f
+        laneSnapActive = false
+        autoFireCooldown = 0f
+        autoShotSfxCounter = 0
 
         val startWeapon = if (chapter == ChapterId.CHAPTER_1) {
-            WeaponType.IRON_BAR
+            WeaponType.AUTOMATIC_RIFLE
         } else {
-            WeaponType.MERALS_CROSSBOW
+            WeaponType.RIFLE
         }
 
         val startBanner = if (chapter == ChapterId.CHAPTER_1) {
             StoryBeatBanner(
                 speaker = "NARRATOR",
-                line = "Run the lower L road with the Basketball Court on your left! Reach Osias High School at the 2-minute corner!",
-                subNote = "08:00 Timer • Lower L (2 mins)"
+                line = "Auto-fire engaged with your Automatic Rifle! Hold left or right to steer and grab the Laser Rifle & Missile Launcher ahead!",
+                subNote = "Stage 1 • Hold Left/Right to Steer"
             )
         } else {
             StoryBeatBanner(
                 speaker = "NARRATOR",
-                line = "Armed with Meral's Crossbow, push through Poblacion! Heavy Bazookas and an Armored Tank await on the canal bridge!",
-                subNote = "06:00 Timer Started"
+                line = "Combat Rifle auto-firing! Hold left or right to steer, upgrade to the Laser Rifle, and unleash the Giant Road Tank!",
+                subNote = "Stage 2 • Auto-Fire & Hold Steer"
             )
         }
 
@@ -256,9 +363,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 secondsToNextWave = chapter.spawnIntervalSeconds,
                 valveSealTaps = 0,
                 isValveEncounterActive = false,
-                defeatReason = ""
+                defeatReason = "",
+                showOnlineRequiredDialog = false,
+                pendingChapter2Action = null,
+                activeUpgradeAd = null
             )
         }
+        adManager.preloadIfOnline(_uiState.value.isOnline)
         startGameLoop()
     }
 
@@ -309,21 +420,36 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (clamped != state.playerLane) {
             lastSteerDir = if (clamped < state.playerLane) -1f else 1f
             steerDirTimer = 0.65f
+            laneSnapActive = true
             _uiState.update { it.copy(playerLane = clamped) }
         }
     }
 
     /**
-     * Smooth touch-screen drag steering directly across the road (-0.72f..+0.72f)
+     * Continuous press-and-hold navigation from left (-1f) to right (+1f), or 0f on release.
+     */
+    fun setHoldSteerDirection(dir: Float) {
+        val clamped = dir.coerceIn(-1f, 1f)
+        holdSteerDir = clamped
+        if (clamped != 0f) {
+            laneSnapActive = false
+            lastSteerDir = if (clamped < 0f) -1f else 1f
+            steerDirTimer = 0.5f
+        }
+    }
+
+    /**
+     * Smooth touch-screen drag steering directly across the road (-0.74f..+0.74f)
      */
     fun movePlayerHorizontal(deltaNorm: Float) {
         val state = _uiState.value
         if (state.currentScreen != GameScreen.PLAYING || state.isPaused) return
+        laneSnapActive = false
         if (abs(deltaNorm) > 0.004f) {
             lastSteerDir = if (deltaNorm < 0f) -1f else 1f
             steerDirTimer = 0.65f
         }
-        val nextX = (state.playerXNorm + deltaNorm).coerceIn(-0.75f, 0.75f)
+        val nextX = (state.playerXNorm + deltaNorm).coerceIn(-0.74f, 0.74f)
         val nearestLane = when {
             nextX < -0.26f -> 0
             nextX > 0.26f -> 2
@@ -354,7 +480,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val dir = if (steerDirTimer > 0f && lastSteerDir != 0f) lastSteerDir else 0f
         _uiState.update {
             it.copy(
-                dodgeTimer = 0.54f,
+                dodgeTimer = 0.64f,
                 dodgeDir = dir,
                 callouts = it.callouts + FloatingCallout(
                     id = nextEntityId++,
@@ -408,7 +534,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val state = _uiState.value
         if (state.currentScreen != GameScreen.PLAYING || state.isPaused) return
 
-        // Grab nearby pickup first if within reach
         val nearbyPickup = state.pickups.firstOrNull {
             it.zPos in 0.65f..0.98f && abs(it.lane - state.playerLane) <= 1
         }
@@ -417,104 +542,44 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        val weapon = state.equippedWeapon
-        if (weapon == null || state.weaponUsesLeft <= 0) {
-            // Unarmed action shove
-            sfx.play(SoundCue.SWING)
-            _uiState.update { it.copy(strikeAnimTimer = 0.34f, strikeCombo = it.strikeCombo + 1) }
-            val shoved = state.zombies
-                .filter { it.lane == state.playerLane && it.zPos in 0.58f..0.92f }
-                .maxByOrNull { it.zPos }
-            if (shoved != null) {
-                sfx.play(SoundCue.HIT)
-                _uiState.update { curr ->
-                    curr.copy(
-                        zombies = curr.zombies.map { z ->
-                            if (z.id == shoved.id) z.copy(knockbackVel = 0.65f, hitFlashTimer = 0.2f) else z
-                        },
-                        callouts = curr.callouts + FloatingCallout(
-                            id = nextEntityId++,
-                            text = "SHOVE!",
-                            xNorm = laneToNorm(shoved.lane),
-                            zPos = shoved.zPos,
-                            ttl = 0.65f,
-                            isPositive = true
-                        )
-                    )
-                }
-            }
-            return
+        val weapon = state.equippedWeapon ?: if (state.selectedChapter == ChapterId.CHAPTER_1) {
+            WeaponType.AUTOMATIC_RIFLE
+        } else {
+            WeaponType.RIFLE
         }
 
-        val remainingUses = state.weaponUsesLeft - 1
-        val nextWeapon = if (remainingUses > 0) weapon else null
-
-        if (weapon.isRanged) {
-            // Spawn forward projectile down the perspective road!
-            sfx.play(if (weapon.isExplosive) SoundCue.HIT else SoundCue.SWING)
-            val newProjectile = ProjectileEntity(
-                id = nextEntityId++,
-                weapon = weapon,
-                lane = state.playerLane,
-                xNorm = state.playerXNorm,
-                zPos = 0.80f
+        sfx.play(if (weapon.isExplosive) SoundCue.HIT else SoundCue.SWING)
+        val newProjectile = ProjectileEntity(
+            id = nextEntityId++,
+            weapon = weapon,
+            lane = state.playerLane,
+            xNorm = state.playerXNorm,
+            zPos = 0.80f
+        )
+        _uiState.update {
+            it.copy(
+                strikeAnimTimer = if (weapon.isExplosive || weapon.isTank) 0.34f else 0.16f,
+                strikeCombo = it.strikeCombo + 1,
+                projectiles = it.projectiles + newProjectile
             )
-            _uiState.update {
-                it.copy(
-                    strikeAnimTimer = 0.34f,
-                    strikeCombo = it.strikeCombo + 1,
-                    equippedWeapon = nextWeapon,
-                    weaponUsesLeft = remainingUses.coerceAtLeast(0),
-                    projectiles = it.projectiles + newProjectile
-                )
+        }
+    }
+
+    private fun weaponTierRank(chapter: ChapterId, weapon: WeaponType?): Int {
+        if (weapon == null) return 0
+        return if (chapter == ChapterId.CHAPTER_1) {
+            when (weapon) {
+                WeaponType.AUTOMATIC_RIFLE -> 1
+                WeaponType.LASER_RIFLE -> 2
+                WeaponType.MISSILE_LAUNCHER -> 3
+                else -> 1
             }
         } else {
-            // Melee strike (Metal Iron Bar)
-            sfx.play(SoundCue.SWING)
-            val reachMin = 0.56f - (state.selectedCharacter.strikeReachMultiplier - 1f) * 0.25f
-            val target = state.zombies
-                .filter { it.lane == state.playerLane && it.zPos in reachMin..0.94f }
-                .maxByOrNull { it.zPos }
-
-            if (target != null) {
-                val newHp = target.hp - weapon.damage
-                val defeated = newHp <= 0
-                sfx.play(if (defeated) SoundCue.ZOMBIE_DOWN else SoundCue.HIT)
-                _uiState.update { curr ->
-                    curr.copy(
-                        strikeAnimTimer = 0.36f,
-                        strikeCombo = curr.strikeCombo + 1,
-                        equippedWeapon = nextWeapon,
-                        weaponUsesLeft = remainingUses.coerceAtLeast(0),
-                        zombiesDefeated = if (defeated) curr.zombiesDefeated + 1 else curr.zombiesDefeated,
-                        zombies = if (defeated) {
-                            curr.zombies.filterNot { it.id == target.id }
-                        } else {
-                            curr.zombies.map { z ->
-                                if (z.id == target.id) {
-                                    z.copy(hp = newHp, hitFlashTimer = 0.25f, knockbackVel = 0.55f)
-                                } else z
-                            }
-                        },
-                        callouts = curr.callouts + FloatingCallout(
-                            id = nextEntityId++,
-                            text = if (defeated) "CLANG!" else "SMASH!",
-                            xNorm = laneToNorm(target.lane),
-                            zPos = target.zPos,
-                            ttl = 0.75f,
-                            isPositive = true
-                        )
-                    )
-                }
-            } else {
-                _uiState.update {
-                    it.copy(
-                        strikeAnimTimer = 0.36f,
-                        strikeCombo = it.strikeCombo + 1,
-                        equippedWeapon = nextWeapon,
-                        weaponUsesLeft = remainingUses.coerceAtLeast(0)
-                    )
-                }
+            when (weapon) {
+                WeaponType.RIFLE -> 1
+                WeaponType.LASER_RIFLE -> 2
+                WeaponType.TANK -> 3
+                else -> 1
             }
         }
     }
@@ -526,7 +591,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val healed = (curr.hearts + 1).coerceAtMost(curr.maxHearts)
                 curr.copy(
                     hearts = healed,
-                    stamina = (curr.stamina + 0.40f).coerceAtMost(1f),
+                    stamina = (bonusStaminaCap(curr.stamina + 0.40f)),
                     pickups = curr.pickups.filterNot { it.id == pickup.id },
                     callouts = curr.callouts + FloatingCallout(
                         id = nextEntityId++,
@@ -538,24 +603,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
             } else {
-                val w = pickup.weapon ?: WeaponType.IRON_BAR
-                val banner = if (w.isTank) {
+                val picked = pickup.weapon ?: WeaponType.AUTOMATIC_RIFLE
+                val currentRank = weaponTierRank(curr.selectedChapter, curr.equippedWeapon)
+                val pickedRank = weaponTierRank(curr.selectedChapter, picked)
+                val isUpgrade = pickedRank > currentRank
+                val finalWeapon = if (pickedRank >= currentRank) picked else curr.equippedWeapon ?: picked
+                val banner = if (finalWeapon.isTank && curr.equippedWeapon?.isTank != true) {
                     StoryBeatBanner(
                         speaker = "OSIAS",
-                        line = "\"An abandoned Armored Tank?! Climb in—let's blast straight to Dr. Usahin's lab!\"",
-                        subNote = "TANK EQUIPPED!"
+                        line = "\"An Armored Road Tank?! Climb in—it fills the whole road and crushes everything!\"",
+                        subNote = "GIANT TANK EQUIPPED!"
                     )
                 } else null
+                val upgradeAd = if (isUpgrade) {
+                    WeaponUpgradeAdState(
+                        id = nextEntityId++,
+                        weapon = finalWeapon,
+                        showInAppFallback = !curr.isOnline
+                    )
+                } else {
+                    curr.activeUpgradeAd
+                }
                 curr.copy(
-                    equippedWeapon = w,
-                    weaponUsesLeft = w.uses,
+                    equippedWeapon = finalWeapon,
+                    weaponUsesLeft = finalWeapon.uses,
                     weaponsCollected = curr.weaponsCollected + 1,
                     pickups = curr.pickups.filterNot { it.id == pickup.id },
                     activeBanner = banner ?: curr.activeBanner,
                     bannerTimer = if (banner != null) 4.5f else curr.bannerTimer,
+                    isPaused = if (isUpgrade) true else curr.isPaused,
+                    isSprinting = if (isUpgrade) false else curr.isSprinting,
+                    activeUpgradeAd = upgradeAd,
                     callouts = curr.callouts + FloatingCallout(
                         id = nextEntityId++,
-                        text = "GOT ${w.shortLabel}!",
+                        text = if (isUpgrade) "UPGRADE: ${finalWeapon.shortLabel}!" else "OVERCHARGE!",
                         xNorm = curr.playerXNorm,
                         zPos = 0.80f,
                         ttl = 1.0f,
@@ -565,6 +646,59 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun presentWeaponUpgradeAd(activity: Activity?) {
+        val currentAd = _uiState.value.activeUpgradeAd ?: return
+        val online = networkMonitor.refresh()
+        _uiState.update { it.copy(isOnline = online) }
+        adManager.showUpgradeAd(
+            activity = activity,
+            isOnline = online,
+            onAdCompleted = {
+                completeWeaponUpgradeAd()
+            },
+            onFallbackToInAppAd = {
+                _uiState.update { state ->
+                    val pending = state.activeUpgradeAd
+                    if (pending != null && pending.id == currentAd.id) {
+                        state.copy(activeUpgradeAd = pending.copy(showInAppFallback = true))
+                    } else {
+                        state
+                    }
+                }
+            }
+        )
+    }
+
+    fun completeWeaponUpgradeAd() {
+        sfx.play(SoundCue.PICKUP)
+        val online = networkMonitor.refresh()
+        adManager.preloadIfOnline(online)
+        _uiState.update { state ->
+            val upgradedWeapon = state.activeUpgradeAd?.weapon
+            val callouts = if (upgradedWeapon != null) {
+                state.callouts + FloatingCallout(
+                    id = nextEntityId++,
+                    text = "${upgradedWeapon.shortLabel} READY!",
+                    xNorm = state.playerXNorm,
+                    zPos = 0.78f,
+                    ttl = 1.1f,
+                    isPositive = true
+                )
+            } else {
+                state.callouts
+            }
+            state.copy(
+                isOnline = online,
+                activeUpgradeAd = null,
+                isPaused = false,
+                weaponUpgradeAdsWatched = state.weaponUpgradeAdsWatched + 1,
+                callouts = callouts
+            )
+        }
+    }
+
+    private fun bonusStaminaCap(value: Float): Float = value.coerceAtMost(1f)
 
     private fun startGameLoop() {
         gameLoopJob = viewModelScope.launch {
@@ -592,15 +726,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun stepSimulation(dt: Float) {
         dodgeCooldown = (dodgeCooldown - dt).coerceAtLeast(0f)
         steerDirTimer = (steerDirTimer - dt).coerceAtLeast(0f)
+        autoFireCooldown = (autoFireCooldown - dt).coerceAtLeast(0f)
 
         _uiState.update { curr ->
             val chapter = curr.selectedChapter
             val nextRemaining = (curr.remainingSeconds - dt).coerceAtLeast(0f)
             val nextElapsed = curr.elapsedSeconds + dt
 
-            // Smooth horizontal glide toward selected lane center if not dragging
-            val targetLaneNorm = laneToNorm(curr.playerLane)
-            val nextXNorm = curr.playerXNorm + (targetLaneNorm - curr.playerXNorm) * (dt * 10f).coerceAtMost(1f)
+            // Continuous long-press left-to-right navigation + optional lane snap
+            var nextXNorm = curr.playerXNorm
+            var nextLane = curr.playerLane
+            if (holdSteerDir != 0f) {
+                nextXNorm = (curr.playerXNorm + holdSteerDir * dt * 1.65f).coerceIn(-0.74f, 0.74f)
+                nextLane = when {
+                    nextXNorm < -0.26f -> 0
+                    nextXNorm > 0.26f -> 2
+                    else -> 1
+                }
+                lastSteerDir = if (holdSteerDir < 0f) -1f else 1f
+                steerDirTimer = 0.45f
+            } else if (laneSnapActive) {
+                val targetLaneNorm = laneToNorm(curr.playerLane)
+                nextXNorm = curr.playerXNorm + (targetLaneNorm - curr.playerXNorm) * (dt * 12f).coerceAtMost(1f)
+                if (abs(targetLaneNorm - nextXNorm) < 0.02f) {
+                    nextXNorm = targetLaneNorm
+                    laneSnapActive = false
+                }
+            }
 
             val activeSprint = curr.isSprinting && curr.stamina > 0.02f
             val nextStamina = if (activeSprint) {
@@ -611,14 +763,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             val stillSprinting = activeSprint && nextStamina > 0.02f
 
             val tankSpeedBonus = if (curr.equippedWeapon?.isTank == true) 1.30f else 1f
-            val jogSpeed = if (chapter == ChapterId.CHAPTER_1) 2.12f else 2.80f
-            val sprintBase = if (chapter == ChapterId.CHAPTER_1) 4.6f else 6.0f
+            val jogSpeed = if (chapter == ChapterId.CHAPTER_1) 3.10f else 3.75f
+            val sprintBase = if (chapter == ChapterId.CHAPTER_1) 4.8f else 6.0f
             val baseMetersPerSec = if (curr.isValveEncounterActive) {
                 0f
             } else if (stillSprinting) {
                 sprintBase * curr.selectedCharacter.sprintSpeedMultiplier * tankSpeedBonus
             } else {
-                jogSpeed * tankSpeedBonus
+                jogSpeed * curr.selectedCharacter.sprintSpeedMultiplier * tankSpeedBonus
             }
             val dodgeBoost = if (curr.dodgeTimer > 0f && !curr.isValveEncounterActive) 1.35f else 1f
             val worldDepthSpeed = if (curr.isValveEncounterActive) {
@@ -711,32 +863,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 updatedBannerTimer = 6.5f
             }
 
-            // Weapon progression spawning before each wave
+            // Weapon progression spawning:
+            // Stage 1: Automatic Rifle (start) -> Laser Rifle -> Missile Launcher
+            // Stage 2: Combat Rifle (start) -> Laser Rifle -> Tank
             val pickupsList = curr.pickups.toMutableList()
             val interval = chapter.spawnIntervalSeconds
-            val upcomingWaveIndex = ((nextElapsed + 4.0f) / interval).toInt()
-            if (upcomingWaveIndex > lastWeaponSpawnWave && nextElapsed >= 3.5f) {
+            val upcomingWaveIndex = ((nextElapsed + 3.0f) / 10f).toInt()
+            if (upcomingWaveIndex > lastWeaponSpawnWave && nextElapsed >= 4.0f) {
                 lastWeaponSpawnWave = upcomingWaveIndex
                 val weaponToSpawn = if (chapter == ChapterId.CHAPTER_1) {
-                    // Chapter 1: Metal Iron Bar -> Pistol -> Rifle
-                    when {
-                        upcomingWaveIndex <= 1 -> WeaponType.IRON_BAR
-                        upcomingWaveIndex in 2..3 -> WeaponType.PISTOL
-                        else -> if (upcomingWaveIndex % 4 == 0) WeaponType.PISTOL else WeaponType.RIFLE
+                    if (progress >= 0.30f || upcomingWaveIndex >= 3) {
+                        WeaponType.MISSILE_LAUNCHER
+                    } else {
+                        WeaponType.LASER_RIFLE
                     }
                 } else {
-                    // Chapter 2: Meral's Crossbow -> Bazooka -> Tank
-                    when {
-                        upcomingWaveIndex <= 1 -> WeaponType.MERALS_CROSSBOW
-                        upcomingWaveIndex in 2..3 -> WeaponType.BAZOOKA
-                        else -> if (progress >= 0.50f || upcomingWaveIndex >= 4) {
-                            WeaponType.TANK
-                        } else {
-                            WeaponType.BAZOOKA
-                        }
+                    if (progress >= 0.26f || upcomingWaveIndex >= 3) {
+                        WeaponType.TANK
+                    } else {
+                        WeaponType.LASER_RIFLE
                     }
                 }
-                val lane = if (upcomingWaveIndex == 1) curr.playerLane else Random.nextInt(0, 3)
+                val lane = if (upcomingWaveIndex == 1) nextLane else Random.nextInt(0, 3)
                 pickupsList += PickupEntity(
                     id = nextEntityId++,
                     weapon = weaponToSpawn,
@@ -744,7 +892,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     lane = lane,
                     zPos = 0.04f
                 )
-                if (upcomingWaveIndex % 3 == 0) {
+                if (upcomingWaveIndex % 2 == 0) {
                     val altLane = (lane + 1) % 3
                     pickupsList += PickupEntity(
                         id = nextEntityId++,
@@ -770,7 +918,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            // Zombie spawns every interval
+            // Zombie spawns (+200% zombie count: 3x wave cadence + 2-3 zombies per wave!)
             val zombiesList = curr.zombies.toMutableList()
             val currentWaveIndex = (nextElapsed / interval).toInt()
             var nextWaveNum = curr.nextWaveNumber
@@ -778,63 +926,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 lastZombieSpawnWave = currentWaveIndex
                 nextWaveNum = currentWaveIndex + 1
 
-                val zType = if (chapter == ChapterId.CHAPTER_1) {
-                    when (currentWaveIndex) {
-                        1 -> ZombieType.CONTAMINATED_FARMER
-                        2 -> ZombieType.BARANGAY_WORKER
-                        3 -> ZombieType.INFECTED_FISHERMAN
-                        else -> listOf(
-                            ZombieType.CONTAMINATED_FARMER,
-                            ZombieType.BARANGAY_WORKER,
-                            ZombieType.INFECTED_FISHERMAN
-                        ).random()
-                    }
+                val hordeCount = if (chapter == ChapterId.CHAPTER_2) {
+                    if (currentWaveIndex >= 2) 3 else 2
                 } else {
-                    when (currentWaveIndex) {
-                        1 -> ZombieType.TRICYCLE_INFECTED
-                        2 -> ZombieType.CANAL_MUTANT
-                        3 -> ZombieType.HAZMAT_SCIENTIST
-                        else -> listOf(
-                            ZombieType.TRICYCLE_INFECTED,
-                            ZombieType.CANAL_MUTANT,
-                            ZombieType.HAZMAT_SCIENTIST
-                        ).random()
-                    }
+                    if (currentWaveIndex >= 3 && currentWaveIndex % 2 == 1) 3 else 2
                 }
-
-                val spawnLane = when (zType) {
-                    ZombieType.INFECTED_FISHERMAN, ZombieType.CANAL_MUTANT -> 2
-                    ZombieType.CONTAMINATED_FARMER, ZombieType.TRICYCLE_INFECTED -> {
-                        if (currentWaveIndex == 1) curr.playerLane else Random.nextInt(0, 3)
-                    }
-                    else -> Random.nextInt(0, 2)
-                }
-
-                zombiesList += ZombieEntity(
-                    id = nextEntityId++,
-                    type = zType,
-                    lane = spawnLane,
-                    zPos = 0.03f,
-                    hp = zType.maxHp,
-                    maxHp = zType.maxHp
-                )
-
-                if ((chapter == ChapterId.CHAPTER_2 && currentWaveIndex >= 3) ||
-                    (chapter == ChapterId.CHAPTER_1 && currentWaveIndex >= 5 && currentWaveIndex % 2 == 1)
-                ) {
-                    val secondLane = (spawnLane + 1 + Random.nextInt(2)) % 3
-                    val extraType = if (chapter == ChapterId.CHAPTER_1) {
-                        ZombieType.BARANGAY_WORKER
+                val lanePool = listOf(0, 1, 2).shuffled()
+                var primaryType = ZombieType.CONTAMINATED_FARMER
+                for (i in 0 until hordeCount) {
+                    val zType = if (chapter == ChapterId.CHAPTER_1) {
+                        when {
+                            currentWaveIndex == 1 && i == 0 -> ZombieType.CONTAMINATED_FARMER
+                            currentWaveIndex == 2 && i == 0 -> ZombieType.BARANGAY_WORKER
+                            currentWaveIndex == 3 && i == 0 -> ZombieType.INFECTED_FISHERMAN
+                            else -> listOf(
+                                ZombieType.CONTAMINATED_FARMER,
+                                ZombieType.BARANGAY_WORKER,
+                                ZombieType.INFECTED_FISHERMAN
+                            ).random()
+                        }
                     } else {
-                        ZombieType.CANAL_MUTANT
+                        when {
+                            currentWaveIndex == 1 && i == 0 -> ZombieType.TRICYCLE_INFECTED
+                            currentWaveIndex == 2 && i == 0 -> ZombieType.CANAL_MUTANT
+                            currentWaveIndex == 3 && i == 0 -> ZombieType.HAZMAT_SCIENTIST
+                            else -> listOf(
+                                ZombieType.TRICYCLE_INFECTED,
+                                ZombieType.CANAL_MUTANT,
+                                ZombieType.HAZMAT_SCIENTIST
+                            ).random()
+                        }
                     }
+                    if (i == 0) primaryType = zType
+                    val spawnLane = if (currentWaveIndex == 1 && i == 0) nextLane else lanePool[i % 3]
                     zombiesList += ZombieEntity(
                         id = nextEntityId++,
-                        type = extraType,
-                        lane = secondLane,
-                        zPos = 0.01f,
-                        hp = extraType.maxHp,
-                        maxHp = extraType.maxHp
+                        type = zType,
+                        lane = spawnLane,
+                        zPos = 0.01f + i * 0.035f,
+                        hp = zType.maxHp,
+                        maxHp = zType.maxHp
                     )
                 }
 
@@ -843,35 +974,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         1 -> {
                             updatedBanner = StoryBeatBanner(
                                 speaker = "OSIAS",
-                                line = "\"There's one! Swing the Metal Iron Bar or grab the Pistol ahead!\"",
-                                subNote = "1st Encounter — Contaminated Farmer"
+                                line = "\"A whole pack ahead! Hold left or right to line up your Automatic Rifle!\"",
+                                subNote = "Wave 1 — 200% Infected Swarm"
                             )
-                            updatedBannerTimer = 4.8f
-                        }
-                        2 -> {
-                            updatedBanner = StoryBeatBanner(
-                                speaker = "NARRATOR",
-                                line = zType.spawnFlavor,
-                                subNote = "2nd Encounter — 0:24"
-                            )
-                            updatedBannerTimer = 4.5f
+                            updatedBannerTimer = 4.6f
                         }
                         3 -> {
                             updatedBanner = StoryBeatBanner(
                                 speaker = "NARRATOR",
-                                line = zType.spawnFlavor,
-                                subNote = "3rd Encounter — 0:36"
+                                line = primaryType.spawnFlavor,
+                                subNote = "Grab the Laser Rifle upgrade!"
                             )
-                            updatedBannerTimer = 4.5f
+                            updatedBannerTimer = 4.2f
                         }
                     }
-                } else if (currentWaveIndex in 1..3) {
+                } else if (currentWaveIndex == 1 || currentWaveIndex == 3) {
                     updatedBanner = StoryBeatBanner(
                         speaker = if (currentWaveIndex == 1) "OSIAS" else "NARRATOR",
-                        line = zType.spawnFlavor,
+                        line = primaryType.spawnFlavor,
                         subNote = "Wave #$currentWaveIndex"
                     )
-                    updatedBannerTimer = 4.5f
+                    updatedBannerTimer = 4.2f
                 }
             }
 
@@ -889,10 +1012,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }.toMutableList()
 
             val remainingPickups = mutableListOf<PickupEntity>()
+            val wasTank = curr.equippedWeapon?.isTank == true
+            var triggeredUpgradeAd: WeaponUpgradeAdState? = curr.activeUpgradeAd
             for (p in pickupsList) {
                 val movedZ = p.zPos + worldDepthSpeed * dt
                 if (movedZ > 1.02f) continue
-                if (p.lane == curr.playerLane && movedZ in 0.78f..0.96f) {
+                val inReach = wasTank || p.lane == nextLane || abs(laneToNorm(p.lane) - nextXNorm) < 0.34f
+                if (inReach && movedZ in 0.78f..0.96f) {
                     sfx.play(SoundCue.PICKUP)
                     if (p.isWaterSupply) {
                         newHearts = (newHearts + 1).coerceAtMost(curr.maxHearts)
@@ -906,46 +1032,106 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                             isPositive = true
                         )
                     } else if (p.weapon != null) {
-                        newWeapon = p.weapon
-                        newUses = p.weapon.uses
-                        newWeaponsCollected++
-                        if (p.weapon.isTank) {
-                            updatedBanner = StoryBeatBanner(
-                                speaker = "OSIAS",
-                                line = "\"Armored Tank ready! Crush the infected and blast through to the lab!\"",
-                                subNote = "TANK ACQUIRED"
+                        val currRank = weaponTierRank(chapter, newWeapon)
+                        val pickRank = weaponTierRank(chapter, p.weapon)
+                        if (pickRank > currRank) {
+                            newWeapon = p.weapon
+                            newUses = p.weapon.uses
+                            newWeaponsCollected++
+                            if (p.weapon.isTank) {
+                                updatedBanner = StoryBeatBanner(
+                                    speaker = "OSIAS",
+                                    line = "\"Giant Armored Tank ready! It fills the whole road—crush and blast everything!\"",
+                                    subNote = "TANK ACQUIRED"
+                                )
+                                updatedBannerTimer = 4.5f
+                            }
+                            triggeredUpgradeAd = WeaponUpgradeAdState(
+                                id = nextEntityId++,
+                                weapon = p.weapon,
+                                showInAppFallback = !curr.isOnline
                             )
-                            updatedBannerTimer = 4.5f
+                            calloutsList += FloatingCallout(
+                                id = nextEntityId++,
+                                text = "UPGRADE: ${p.weapon.shortLabel}!",
+                                xNorm = nextXNorm,
+                                zPos = 0.80f,
+                                ttl = 1.0f,
+                                isPositive = true
+                            )
+                        } else {
+                            newHearts = (newHearts + 1).coerceAtMost(curr.maxHearts)
+                            calloutsList += FloatingCallout(
+                                id = nextEntityId++,
+                                text = "OVERCHARGE!",
+                                xNorm = nextXNorm,
+                                zPos = 0.80f,
+                                ttl = 0.85f,
+                                isPositive = true
+                            )
                         }
-                        calloutsList += FloatingCallout(
-                            id = nextEntityId++,
-                            text = "GOT ${p.weapon.shortLabel}!",
-                            xNorm = nextXNorm,
-                            zPos = 0.80f,
-                            ttl = 0.95f,
-                            isPositive = true
-                        )
                     }
                 } else {
                     remainingPickups += p.copy(zPos = movedZ)
                 }
             }
 
+            // Automatic Shooting Cadence!
+            val activeWeapon = newWeapon ?: if (chapter == ChapterId.CHAPTER_1) {
+                WeaponType.AUTOMATIC_RIFLE
+            } else {
+                WeaponType.RIFLE
+            }
+            val nextDodge = (curr.dodgeTimer - dt).coerceAtLeast(0f)
+            var nextInvuln = (curr.invulnTimer - dt).coerceAtLeast(0f)
+            var nextStrikeAnim = (curr.strikeAnimTimer - dt).coerceAtLeast(0f)
+            var nextStrikeCombo = curr.strikeCombo
+            val spawnedAutoProjectiles = mutableListOf<ProjectileEntity>()
+            if (nextDodge <= 0f && !valveActive && autoFireCooldown <= 0f) {
+                autoFireCooldown = activeWeapon.fireIntervalSeconds
+                autoShotSfxCounter++
+                if (activeWeapon.isExplosive || activeWeapon.isTank) {
+                    sfx.play(SoundCue.HIT)
+                } else if (autoShotSfxCounter % 2 == 1) {
+                    sfx.play(SoundCue.SWING)
+                }
+                val aimLane = if (activeWeapon.isTank) {
+                    zombiesList.filter { it.zPos < 0.80f }.maxByOrNull { it.zPos }?.lane ?: nextLane
+                } else {
+                    nextLane
+                }
+                val aimX = if (activeWeapon.isTank) laneToNorm(aimLane) else nextXNorm
+                spawnedAutoProjectiles += ProjectileEntity(
+                    id = nextEntityId++,
+                    weapon = activeWeapon,
+                    lane = aimLane,
+                    xNorm = aimX,
+                    zPos = 0.80f
+                )
+                nextStrikeAnim = if (activeWeapon.isExplosive || activeWeapon.isTank) 0.34f else 0.16f
+                nextStrikeCombo++
+            }
+
             // Advance Projectiles forward toward horizon (zPos: 0.80 -> 0.0) & Check Zombie Hits
             val mutableZombies = zombiesList.toMutableList()
             val remainingProjectiles = mutableListOf<ProjectileEntity>()
-            for (proj in curr.projectiles) {
-                val nextProjZ = proj.zPos - dt * 1.45f
+            for (proj in curr.projectiles + spawnedAutoProjectiles) {
+                val speedMult = if (proj.weapon.isLaser) 1.95f else 1.50f
+                val nextProjZ = proj.zPos - dt * speedMult
                 if (nextProjZ < 0.02f) continue
 
                 val directHit = mutableZombies
-                    .filter { it.lane == proj.lane && abs(it.zPos - nextProjZ) < 0.09f }
+                    .filter { z ->
+                        val laneMatch = proj.weapon.isTank || z.lane == proj.lane || abs(laneToNorm(z.lane) - proj.xNorm) < 0.34f
+                        laneMatch && abs(z.zPos - nextProjZ) < (if (proj.weapon.isTank) 0.11f else 0.09f)
+                    }
                     .maxByOrNull { it.zPos }
 
                 if (directHit != null) {
                     if (proj.weapon.isExplosive) {
                         sfx.play(SoundCue.ZOMBIE_DOWN)
-                        val splashTargets = mutableZombies.filter { abs(it.zPos - directHit.zPos) < 0.18f }
+                        val splashRadius = if (proj.weapon.isTank) 0.22f else 0.18f
+                        val splashTargets = mutableZombies.filter { abs(it.zPos - directHit.zPos) < splashRadius }
                         val splashIds = splashTargets.map { it.id }.toSet()
                         val surviving = mutableListOf<ZombieEntity>()
                         for (z in mutableZombies) {
@@ -964,10 +1150,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         mutableZombies.addAll(surviving)
                         calloutsList += FloatingCallout(
                             id = nextEntityId++,
-                            text = if (proj.weapon.isTank) "TANK BOOM!" else "KABOOM!",
+                            text = if (proj.weapon.isTank) "TANK BOOM!" else "MISSILE BOOM!",
                             xNorm = laneToNorm(directHit.lane),
                             zPos = directHit.zPos,
-                            ttl = 0.95f,
+                            ttl = 0.90f,
                             isPositive = true
                         )
                     } else {
@@ -989,14 +1175,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                         calloutsList += FloatingCallout(
                             id = nextEntityId++,
-                            text = when (proj.weapon) {
-                                WeaponType.MERALS_CROSSBOW -> if (killed) "BULLSEYE!" else "THWACK!"
-                                WeaponType.RIFLE -> if (killed) "BURST KO!" else "RATATAT!"
-                                else -> if (killed) "HEADSHOT!" else "BANG!"
+                            text = when {
+                                proj.weapon.isLaser -> if (killed) "ZAPPED!" else "LASER HIT!"
+                                proj.weapon == WeaponType.AUTOMATIC_RIFLE -> if (killed) "AUTO KO!" else "HIT!"
+                                else -> if (killed) "BURST KO!" else "RATATAT!"
                             },
                             xNorm = laneToNorm(directHit.lane),
                             zPos = directHit.zPos,
-                            ttl = 0.75f,
+                            ttl = 0.65f,
                             isPositive = true
                         )
                     }
@@ -1005,9 +1191,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
-            val nextDodge = (curr.dodgeTimer - dt).coerceAtLeast(0f)
-            var nextInvuln = (curr.invulnTimer - dt).coerceAtLeast(0f)
-            val nextStrikeAnim = (curr.strikeAnimTimer - dt).coerceAtLeast(0f)
             val ridingTank = newWeapon?.isTank == true
 
             // Advance Toxic Puddles
@@ -1058,7 +1241,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 if (movedZ > 1.04f) continue
 
                 val hitFlash = (z.hitFlashTimer - dt).coerceAtLeast(0f)
-                val collided = z.lane == curr.playerLane && movedZ in 0.80f..0.94f
+                val collided = (ridingTank || z.lane == nextLane || abs(laneToNorm(z.lane) - nextXNorm) < 0.32f) && movedZ in 0.80f..0.94f
                 if (collided) {
                     if (ridingTank) {
                         sfx.play(SoundCue.ZOMBIE_DOWN)
@@ -1066,7 +1249,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         calloutsList += FloatingCallout(
                             id = nextEntityId++,
                             text = "CRUSHED!",
-                            xNorm = nextXNorm,
+                            xNorm = laneToNorm(z.lane),
                             zPos = 0.82f,
                             ttl = 0.8f,
                             isPositive = true
@@ -1123,6 +1306,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 remainingSeconds = nextRemaining,
                 elapsedSeconds = nextElapsed,
                 distanceMeters = nextDistance,
+                playerLane = nextLane,
                 playerXNorm = nextXNorm,
                 hearts = newHearts,
                 stamina = bonusStamina,
@@ -1130,6 +1314,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 dodgeTimer = nextDodge,
                 invulnTimer = nextInvuln,
                 strikeAnimTimer = nextStrikeAnim,
+                strikeCombo = nextStrikeCombo,
                 equippedWeapon = newWeapon,
                 weaponUsesLeft = newUses,
                 weaponsCollected = newWeaponsCollected,
@@ -1144,7 +1329,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bannerTimer = updatedBannerTimer,
                 nextWaveNumber = nextWaveNum,
                 secondsToNextWave = nextWaveCountdown,
-                isValveEncounterActive = valveActive
+                isValveEncounterActive = valveActive,
+                isPaused = if (triggeredUpgradeAd != null) true else curr.isPaused,
+                activeUpgradeAd = triggeredUpgradeAd
             )
         }
     }
@@ -1158,6 +1345,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         stopGameLoop()
+        networkMonitor.stop()
         narrator.shutdown()
     }
 }

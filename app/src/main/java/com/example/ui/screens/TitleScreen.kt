@@ -30,11 +30,15 @@ import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -286,7 +290,7 @@ fun TitleScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "[1] Ch.1 • [2] Ch.2 • [A/D] Steer\n[W] Sprint • [SPC] Dodge • [F] Fire",
+                                    text = "[1] Ch.1 • [2] Ch.2 • Hold Left/Right Steer\nAuto-Fire Active • [SPC] Dodge",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = HazardGold,
                                     textAlign = TextAlign.Center,
@@ -304,7 +308,10 @@ fun TitleScreen(
                         ChapterSelectCard(
                             chapter = ChapterId.CHAPTER_1,
                             locations = Chapter1Script.chapter1Locations,
-                            arsenalSummary = "Iron Bar -> Pistol -> Rifle",
+                            arsenalSummary = "Auto Rifle -> Laser Rifle -> Missile (Ads on Upgrade)",
+                            modeTagText = "OFFLINE PLAY",
+                            modeTagOnline = true,
+                            isOnline = uiState.isOnline,
                             bestRemainingSeconds = uiState.bestRemainingSeconds,
                             clearedCount = uiState.chaptersClearedCount,
                             badgeColor = ToxicLime,
@@ -318,13 +325,16 @@ fun TitleScreen(
                         ChapterSelectCard(
                             chapter = ChapterId.CHAPTER_2,
                             locations = Chapter1Script.chapter2Locations,
-                            arsenalSummary = "Crossbow -> Bazooka -> Tank",
+                            arsenalSummary = "Rifle -> Laser -> Giant Tank (Ads on Upgrade)",
+                            modeTagText = if (uiState.isOnline) "ONLINE READY" else "ONLINE ONLY",
+                            modeTagOnline = uiState.isOnline,
+                            isOnline = uiState.isOnline,
                             bestRemainingSeconds = uiState.bestChapter2RemainingSeconds,
                             clearedCount = uiState.chapter2ClearedCount,
                             badgeColor = HazardAmber,
-                            buttonText = stringResource(R.string.btn_start_chapter2),
+                            buttonText = if (uiState.isOnline) stringResource(R.string.btn_start_chapter2) else "CONNECT FOR CH.2",
                             testTag = "start_chapter2_button",
-                            icon = Icons.Filled.Science,
+                            icon = if (uiState.isOnline) Icons.Filled.Science else Icons.Filled.Lock,
                             compact = true,
                             onStart = { onStartChapter(ChapterId.CHAPTER_2) },
                             modifier = Modifier.weight(1f)
@@ -416,7 +426,7 @@ fun TitleScreen(
                             )
                             Spacer(modifier = Modifier.size(8.dp))
                             Text(
-                                text = "[1] Ch.1 • [2] Ch.2 • [A/D] Steer • [W] Sprint • [SPC] Dodge • [F/Tap] Fire",
+                                text = "[1] Ch.1 • [2] Ch.2 • Hold Left/Right to Steer • Auto-Fire Active",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HazardGold,
                                 textAlign = TextAlign.Center
@@ -436,7 +446,10 @@ fun TitleScreen(
                         ChapterSelectCard(
                             chapter = ChapterId.CHAPTER_1,
                             locations = Chapter1Script.chapter1Locations,
-                            arsenalSummary = "Arsenal: Metal Iron Bar -> Pistol -> Rifle",
+                            arsenalSummary = "Arsenal: Auto Rifle -> Laser Rifle -> Missile Launcher",
+                            modeTagText = "OFFLINE PLAY",
+                            modeTagOnline = true,
+                            isOnline = uiState.isOnline,
                             bestRemainingSeconds = uiState.bestRemainingSeconds,
                             clearedCount = uiState.chaptersClearedCount,
                             badgeColor = ToxicLime,
@@ -450,13 +463,16 @@ fun TitleScreen(
                         ChapterSelectCard(
                             chapter = ChapterId.CHAPTER_2,
                             locations = Chapter1Script.chapter2Locations,
-                            arsenalSummary = "Arsenal: Meral's Crossbow -> Bazooka -> Tank",
+                            arsenalSummary = "Arsenal: Rifle -> Laser -> Giant Tank",
+                            modeTagText = if (uiState.isOnline) "ONLINE READY" else "ONLINE REQUIRED",
+                            modeTagOnline = uiState.isOnline,
+                            isOnline = uiState.isOnline,
                             bestRemainingSeconds = uiState.bestChapter2RemainingSeconds,
                             clearedCount = uiState.chapter2ClearedCount,
                             badgeColor = HazardAmber,
-                            buttonText = stringResource(R.string.btn_start_chapter2),
+                            buttonText = if (uiState.isOnline) stringResource(R.string.btn_start_chapter2) else "ONLINE REQUIRED • CH.2",
                             testTag = "start_chapter2_button",
-                            icon = Icons.Filled.Science,
+                            icon = if (uiState.isOnline) Icons.Filled.Science else Icons.Filled.Lock,
                             compact = false,
                             onStart = { onStartChapter(ChapterId.CHAPTER_2) },
                             modifier = Modifier.weight(1f)
@@ -466,7 +482,10 @@ fun TitleScreen(
                     ChapterSelectCard(
                         chapter = ChapterId.CHAPTER_1,
                         locations = Chapter1Script.chapter1Locations,
-                        arsenalSummary = "Arsenal: Metal Iron Bar -> Pistol -> Rifle",
+                        arsenalSummary = "Arsenal: Auto Rifle -> Laser Rifle -> Missile Launcher",
+                        modeTagText = "OFFLINE PLAY",
+                        modeTagOnline = true,
+                        isOnline = uiState.isOnline,
                         bestRemainingSeconds = uiState.bestRemainingSeconds,
                         clearedCount = uiState.chaptersClearedCount,
                         badgeColor = ToxicLime,
@@ -483,13 +502,16 @@ fun TitleScreen(
                     ChapterSelectCard(
                         chapter = ChapterId.CHAPTER_2,
                         locations = Chapter1Script.chapter2Locations,
-                        arsenalSummary = "Arsenal: Meral's Crossbow -> Bazooka -> Tank",
+                        arsenalSummary = "Arsenal: Rifle -> Laser -> Giant Tank",
+                        modeTagText = if (uiState.isOnline) "ONLINE READY" else "ONLINE REQUIRED",
+                        modeTagOnline = uiState.isOnline,
+                        isOnline = uiState.isOnline,
                         bestRemainingSeconds = uiState.bestChapter2RemainingSeconds,
                         clearedCount = uiState.chapter2ClearedCount,
                         badgeColor = HazardAmber,
-                        buttonText = stringResource(R.string.btn_start_chapter2),
+                        buttonText = if (uiState.isOnline) stringResource(R.string.btn_start_chapter2) else "ONLINE REQUIRED • CH.2",
                         testTag = "start_chapter2_button",
-                        icon = Icons.Filled.Science,
+                        icon = if (uiState.isOnline) Icons.Filled.Science else Icons.Filled.Lock,
                         compact = false,
                         onStart = { onStartChapter(ChapterId.CHAPTER_2) },
                         modifier = Modifier.fillMaxWidth()
@@ -507,6 +529,9 @@ private fun ChapterSelectCard(
     chapter: ChapterId,
     locations: List<String>,
     arsenalSummary: String,
+    modeTagText: String,
+    modeTagOnline: Boolean,
+    isOnline: Boolean,
     bestRemainingSeconds: Int?,
     clearedCount: Int,
     badgeColor: Color,
@@ -528,34 +553,77 @@ private fun ChapterSelectCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = badgeColor,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = chapter.badge,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ComicInkBlack,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        color = badgeColor,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f))
+                    ) {
+                        Text(
+                            text = chapter.badge,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ComicInkBlack,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+                    Surface(
+                        color = if (chapter == ChapterId.CHAPTER_1) {
+                            Color(0xFF052E16)
+                        } else if (isOnline) {
+                            Color(0xFF082F49)
+                        } else {
+                            Color(0xFF3B1219)
+                        },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (chapter == ChapterId.CHAPTER_1 || modeTagOnline) {
+                                ToxicLime.copy(alpha = 0.55f)
+                            } else {
+                                HazardAmber.copy(alpha = 0.65f)
+                            }
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    chapter == ChapterId.CHAPTER_1 -> Icons.Filled.OfflinePin
+                                    isOnline -> Icons.Filled.Wifi
+                                    else -> Icons.Filled.WifiOff
+                                },
+                                contentDescription = modeTagText,
+                                tint = if (chapter == ChapterId.CHAPTER_1 || isOnline) ToxicLime else HazardAmber,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = modeTagText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (chapter == ChapterId.CHAPTER_1 || isOnline) ToxicLime else HazardAmber,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Timer,
                         contentDescription = null,
                         tint = HazardGold,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = "%02d:00 • %ds waves".format(
-                            (chapter.totalRunSeconds / 60).toInt(),
-                            chapter.spawnIntervalSeconds.toInt()
-                        ),
+                        text = "%02d:00".format((chapter.totalRunSeconds / 60).toInt()),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White
                     )

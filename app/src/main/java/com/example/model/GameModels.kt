@@ -21,7 +21,7 @@ enum class ChapterId(
         title = "THE ESCAPE TO KABACAN NATIONAL HIGH SCHOOL",
         subtitle = "Basketball Court (2m) -> Osias HS -> Canal (4m) -> Mapanao (2m)",
         totalRunSeconds = 480f, // 08:00
-        spawnIntervalSeconds = 12f,
+        spawnIntervalSeconds = 4f,
         targetDistanceMeters = 1000f
     ),
     CHAPTER_2(
@@ -30,7 +30,7 @@ enum class ChapterId(
         title = "THE SECRET OF DR. USAHIN'S LAB",
         subtitle = "Mapanao St. -> Poblacion Bridge -> Hidden Lab",
         totalRunSeconds = 360f, // 06:00
-        spawnIntervalSeconds = 10f,
+        spawnIntervalSeconds = 3.5f,
         targetDistanceMeters = 1150f
     )
 }
@@ -79,19 +79,54 @@ enum class WeaponType(
     val shortLabel: String,
     val uses: Int,
     val damage: Int,
-    val isRanged: Boolean = false,
+    val fireIntervalSeconds: Float,
+    val isRanged: Boolean = true,
     val isExplosive: Boolean = false,
+    val isLaser: Boolean = false,
     val isTank: Boolean = false
 ) {
-    // Chapter 1 Progression: Metal Iron Bar -> Pistol -> Rifle
-    IRON_BAR("Metal Iron Bar", "IRON BAR", uses = 5, damage = 2, isRanged = false),
-    PISTOL("9mm Service Pistol", "PISTOL", uses = 10, damage = 2, isRanged = true),
-    RIFLE("Tactical Assault Rifle", "RIFLE", uses = 18, damage = 3, isRanged = true),
+    // Stage 1 Progression: Automatic Rifle -> Laser Rifle -> Missile Launcher
+    AUTOMATIC_RIFLE(
+        label = "Automatic Rifle",
+        shortLabel = "AUTO RIFLE",
+        uses = 999,
+        damage = 2,
+        fireIntervalSeconds = 0.22f
+    ),
+    LASER_RIFLE(
+        label = "Laser Rifle",
+        shortLabel = "LASER",
+        uses = 999,
+        damage = 4,
+        fireIntervalSeconds = 0.18f,
+        isLaser = true
+    ),
+    MISSILE_LAUNCHER(
+        label = "Missile Launcher",
+        shortLabel = "MISSILE",
+        uses = 999,
+        damage = 6,
+        fireIntervalSeconds = 0.52f,
+        isExplosive = true
+    ),
 
-    // Chapter 2 Progression: Meral's Crossbow -> Bazooka -> Tank
-    MERALS_CROSSBOW("Meral's Crossbow", "CROSSBOW", uses = 10, damage = 3, isRanged = true),
-    BAZOOKA("Heavy Bazooka", "BAZOOKA", uses = 5, damage = 5, isRanged = true, isExplosive = true),
-    TANK("Armored Assault Tank", "TANK", uses = 12, damage = 6, isRanged = true, isExplosive = true, isTank = true)
+    // Stage 2 Progression: Rifle -> Laser -> Tank
+    RIFLE(
+        label = "Combat Rifle",
+        shortLabel = "RIFLE",
+        uses = 999,
+        damage = 3,
+        fireIntervalSeconds = 0.20f
+    ),
+    TANK(
+        label = "Armored Assault Tank",
+        shortLabel = "TANK",
+        uses = 999,
+        damage = 8,
+        fireIntervalSeconds = 0.45f,
+        isExplosive = true,
+        isTank = true
+    )
 }
 
 enum class ZombieType(
@@ -193,6 +228,18 @@ data class StoryBeatBanner(
     val subNote: String = ""
 )
 
+enum class PendingChapter2Action {
+    OPEN_PROLOGUE,
+    BEGIN_RUN,
+    RESUME_PLAYING
+}
+
+data class WeaponUpgradeAdState(
+    val id: Long,
+    val weapon: WeaponType,
+    val showInAppFallback: Boolean = false
+)
+
 enum class PrologueArt {
     LAB_EXTERIOR,
     DR_USAHIN,
@@ -252,7 +299,7 @@ object Chapter1Script {
         ProloguePanel(
             title = "THE SLUICE GATE DISCOVERY",
             speaker = "TEACHER",
-            narration = "\"We pulled Dr. Nathan Usahin's waterproof satchel from the canal culvert! His notes show the main formula tank is still leaking upstream. Grab Meral's crossbow, a bazooka, and even our armored rescue tank if you have to!\"",
+            narration = "\"We pulled Dr. Nathan Usahin's waterproof satchel from the canal culvert! His notes show the main formula tank is still leaking upstream. Grab a Combat Rifle, a Laser Rifle, and even our armored rescue tank if you have to!\"",
             sceneTag = "Urgent Discovery",
             art = PrologueArt.SCHOOL_GATE
         ),
@@ -321,7 +368,12 @@ data class GameUiState(
     val secondsToNextWave: Float = ChapterId.CHAPTER_1.spawnIntervalSeconds,
     val valveSealTaps: Int = 0,
     val isValveEncounterActive: Boolean = false,
-    val defeatReason: String = ""
+    val defeatReason: String = "",
+    val isOnline: Boolean = false,
+    val showOnlineRequiredDialog: Boolean = false,
+    val pendingChapter2Action: PendingChapter2Action? = null,
+    val activeUpgradeAd: WeaponUpgradeAdState? = null,
+    val weaponUpgradeAdsWatched: Int = 0
 ) {
     val progressFraction: Float
         get() = (distanceMeters / selectedChapter.targetDistanceMeters).coerceIn(0f, 1f)

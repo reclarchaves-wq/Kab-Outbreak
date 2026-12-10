@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Warning
@@ -273,10 +274,14 @@ fun ChapterClearedScreen(
 
             if (isCh1) {
                 ComicActionButton(
-                    text = stringResource(R.string.btn_continue_chapter2),
+                    text = if (uiState.isOnline) {
+                        stringResource(R.string.btn_continue_chapter2)
+                    } else {
+                        "CONNECT ONLINE FOR CHAPTER 2"
+                    },
                     onClick = onContinueToChapter2,
                     testTag = "continue_chapter2_button",
-                    icon = Icons.Filled.Science,
+                    icon = if (uiState.isOnline) Icons.Filled.Science else Icons.Filled.Lock,
                     containerColor = HazardAmber
                 )
                 Spacer(modifier = Modifier.height(12.dp))

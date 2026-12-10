@@ -1,8 +1,11 @@
 package com.example
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -56,8 +59,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.model.ChapterId
 import com.example.model.DisplayLayoutMode
 import com.example.model.GameScreen
+import com.example.ui.components.OnlineRequiredOverlay
+import com.example.ui.components.WeaponUpgradeAdOverlay
 import com.example.ui.screens.CanalRunnerScreen
 import com.example.ui.screens.ChapterClearedScreen
 import com.example.ui.screens.CharacterSelectScreen
@@ -86,8 +92,15 @@ class MainActivity : ComponentActivity() {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val isNarrating by viewModel.isNarrating.collectAsStateWithLifecycle()
                 val isEmulatorMode = uiState.layoutMode == DisplayLayoutMode.PC
-                val activity = LocalContext.current as? Activity
+                val context = LocalContext.current
+                val activity = context as? Activity
                 var forceLandscape by remember { mutableStateOf(false) }
+
+                LaunchedEffect(uiState.activeUpgradeAd?.id) {
+                    if (uiState.activeUpgradeAd != null) {
+                        viewModel.presentWeaponUpgradeAd(activity)
+                    }
+                }
 
                 LaunchedEffect(uiState.layoutMode, forceLandscape) {
                     activity?.requestedOrientation = when {
@@ -102,11 +115,15 @@ class MainActivity : ComponentActivity() {
                     containerColor = if (isEmulatorMode) Color(0xFF04070D) else DeepJungleInk,
                     contentWindowInsets = WindowInsets.safeDrawing
                 ) { innerPadding ->
-                    Column(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(innerPadding)
-                            .let { mod ->
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .let { mod ->
                                 if (isEmulatorMode) {
                                     mod
                                         .padding(horizontal = 4.dp, vertical = 3.dp)
@@ -175,6 +192,7 @@ class MainActivity : ComponentActivity() {
                                     onMoveLeft = viewModel::moveLaneLeft,
                                     onMoveRight = viewModel::moveLaneRight,
                                     onMoveHorizontal = viewModel::movePlayerHorizontal,
+                                    onHoldSteerDirection = viewModel::setHoldSteerDirection,
                                     onSetLane = viewModel::setLane,
                                     onSetSprinting = viewModel::setSprinting,
                                     onDodge = viewModel::triggerDodge,
@@ -205,6 +223,47 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
+                        uiState.activeUpgradeAd?.let { upgradeAd ->
+                            WeaponUpgradeAdOverlay(
+                                adState = upgradeAd,
+                                isOnline = uiState.isOnline,
+                                onClaimUpgrade = viewModel::completeWeaponUpgradeAd
+                            )
+                        }
+
+                        if (uiState.showOnlineRequiredDialog) {
+                            val isMidCh2 = uiState.currentScreen == GameScreen.PLAYING &&
+                                uiState.selectedChapter == ChapterId.CHAPTER_2
+                            OnlineRequiredOverlay(
+                                isOnline = uiState.isOnline,
+                                isMidChapter2Run = isMidCh2,
+                                onRetryConnection = viewModel::retryConnectionForChapter2,
+                                onOpenInternetSettings = {
+                                    val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                        Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                                    } else {
+                                        Intent(Settings.ACTION_WIFI_SETTINGS)
+                                    }
+                                    runCatching { context.startActivity(panelIntent) }
+                                        .onFailure {
+                                            runCatching {
+                                                context.startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                                            }
+                                        }
+                                },
+                                onPlayChapter1Offline = viewModel::playChapter1Offline,
+                                onDismissOrReturnTitle = {
+                                    if (isMidCh2) {
+                                        viewModel.dismissOnlineRequiredDialog()
+                                        viewModel.returnToTitle()
+                                    } else {
+                                        viewModel.dismissOnlineRequiredDialog()
+                                    }
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -231,7 +290,7 @@ private fun RealisticEmulatorBar(
     }
 
     Surface(
-        color = Color(0xFF0B111E),
+        color = Color(0xFF0A0F1A),
         modifier = Modifier
             .fillMaxWidth()
             .border(width = 0.75.dp, color = Color.White.copy(alpha = 0.08f))
@@ -241,32 +300,23 @@ private fun RealisticEmulatorBar(
                 .fillMaxWidth()
                 .background(
                     Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF0A101C), Color(0xFF111A2E), Color(0xFF0A101C))
+                        colors = listOf(Color(0xFF070B14), Color(0xFF111A2C), Color(0xFF070B14))
                     )
                 )
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left: Realistic Gaming Emulator Engine Telemetry
+            // Left: Realistic Emulator Engine & Live 60 FPS Indicator
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.weight(1f)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.SportsEsports,
                     contentDescription = null,
                     tint = ToxicLime,
-                    modifier = Modifier.size(15.dp)
-                )
-                Text(
-                    text = "3D EMU",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFFF8FAFC),
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    modifier = Modifier.size(14.dp)
                 )
                 Surface(
                     color = Color(0xFF052E16),
@@ -288,42 +338,43 @@ private fun RealisticEmulatorBar(
                             text = "60 FPS",
                             style = MaterialTheme.typography.labelSmall,
                             color = ToxicLime,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }
-            }
-
-            // Right: Mode Chips + Battery/Clock + Rotate + Sound
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier.padding(end = 2.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
                         text = "100%",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color(0xFFCBD5E1),
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
                     )
                     Icon(
                         imageVector = Icons.Filled.BatteryFull,
                         contentDescription = "Battery 100%",
                         tint = ToxicLime,
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                     Text(
                         text = clockText,
                         style = MaterialTheme.typography.labelSmall,
                         color = HazardGold,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                 }
+            }
 
+            // Right: View Mode Switcher + Screen Rotate + Audio Toggle
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 DisplayLayoutMode.entries.forEach { mode ->
                     val selected = activeMode == mode
                     val shortName = when (mode) {
@@ -333,13 +384,13 @@ private fun RealisticEmulatorBar(
                     }
                     Surface(
                         color = if (selected) ToxicLime else Color(0xFF1E293B),
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         border = BorderStroke(
-                            1.dp,
+                            0.8.dp,
                             if (selected) Color.White.copy(alpha = 0.4f) else Color(0xFF334155)
                         ),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(5.dp))
                             .clickable { onSelectMode(mode) }
                             .testTag("window_mode_chip_${mode.name.lowercase()}")
                     ) {
@@ -348,7 +399,8 @@ private fun RealisticEmulatorBar(
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) ComicInkBlack else Color(0xFFCBD5E1),
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -356,7 +408,7 @@ private fun RealisticEmulatorBar(
                 IconButton(
                     onClick = onToggleLandscape,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(if (isLandscape) HazardGold.copy(alpha = 0.22f) else Color(0xFF1E293B))
                         .testTag("emulator_rotate_toggle")
@@ -365,14 +417,14 @@ private fun RealisticEmulatorBar(
                         imageVector = Icons.Filled.ScreenRotation,
                         contentDescription = "Rotate emulator screen",
                         tint = if (isLandscape) HazardGold else Color(0xFFCBD5E1),
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
 
                 IconButton(
                     onClick = onToggleSound,
                     modifier = Modifier
-                        .size(28.dp)
+                        .size(26.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1E293B))
                         .testTag("pc_window_sound_toggle")
@@ -385,7 +437,7 @@ private fun RealisticEmulatorBar(
                         },
                         contentDescription = if (soundEnabled) "Mute sound" else "Enable sound",
                         tint = ToxicLime,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                 }
             }
