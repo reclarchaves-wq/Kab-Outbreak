@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,8 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,9 +41,11 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.ChapterId
 import com.example.model.GameUiState
+import com.example.model.PrologueArt
 import com.example.ui.components.ComicActionButton
 import com.example.ui.components.ComicPanelCard
 import com.example.ui.components.ComicSpeechBubble
+import com.example.ui.components.MovingNarrationArtwork
 import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.DeepJungleInk
 import com.example.ui.theme.HazardAmber
@@ -64,7 +63,36 @@ fun VictoryGateScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onReturnToTitle)
-    val isCh1 = uiState.selectedChapter == ChapterId.CHAPTER_1
+    val chapter = uiState.selectedChapter
+    val sceneSubtitle = when (chapter) {
+        ChapterId.CHAPTER_1 -> "FINAL SCENE • MAPANAO STREET"
+        ChapterId.CHAPTER_2 -> "CHAPTER 2 • THE FIRST WHISPERS"
+        ChapterId.CHAPTER_3 -> "CHAPTER 3 • THE SPREAD"
+        ChapterId.CHAPTER_4 -> "CHAPTER 4 • THE LOCKDOWN"
+        ChapterId.CHAPTER_5 -> "FINAL CHAPTER • HOPE AND HEALING"
+    }
+    val sceneHeadline = when (chapter) {
+        ChapterId.CHAPTER_1 -> "THE SCHOOL GATE"
+        ChapterId.CHAPTER_2 -> "WHISPERS IN KABACAN"
+        ChapterId.CHAPTER_3 -> "SAMPLES COLLECTED"
+        ChapterId.CHAPTER_4 -> "UNITED IN LOCKDOWN"
+        ChapterId.CHAPTER_5 -> "HOPE & HEALING 💚"
+    }
+    val sceneNarrative = when (chapter) {
+        ChapterId.CHAPTER_1 -> "You turn onto Mapanao Street. The big metal gate of Kabzat National High School creaks open just enough for you to slip inside. Surviving teachers pull you in and lock the gate behind you."
+        ChapterId.CHAPTER_2 -> "You alert the barangay health workers as unusual fevers spread from Kabacan Market to nearby farms and schools. Quiet whispers are traveling fast between neighbors."
+        ChapterId.CHAPTER_3 -> "Despite empty streets and overwhelmed supplies at the rural health unit, the provincial health team secures blood and swab samples and urges every family to stay safe."
+        ChapterId.CHAPTER_4 -> "Past the lockdown checkpoints, barangay officials deliver rice and hygiene kits while front-liners and neighbors rally together with hot meals and medicine."
+        ChapterId.CHAPTER_5 -> "After weeks of quarantine, cases fall and Kabacan reopens safely. Mara smiles on her porch watching her grandchildren play as the sun sets over the green hills of Kabacan."
+    }
+    val quoteSpeaker = if (chapter == ChapterId.CHAPTER_1) "TEACHER" else "NARRATOR"
+    val quoteText = when (chapter) {
+        ChapterId.CHAPTER_1 -> stringResource(R.string.teacher_quote)
+        ChapterId.CHAPTER_2 -> "\"There is something going around.\" No one knew then how quickly those whispers would grow into fear."
+        ChapterId.CHAPTER_3 -> "Provincial health officers urged frequent handwashing, covering coughs, and keeping safe distance."
+        ChapterId.CHAPTER_4 -> "Despite the fear, ordinary citizens stepped forward to deliver hot meals and medicine to neighbors."
+        ChapterId.CHAPTER_5 -> "No matter what hardship might come, the people of Kabacan would face it — together. THE END 💚"
+    }
 
     Box(
         modifier = modifier
@@ -90,7 +118,7 @@ fun VictoryGateScreen(
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f))
             ) {
                 Text(
-                    text = if (isCh1) "FINAL SCENE • MAPANAO STREET" else "FINAL SCENE • DR. USAHIN'S LAB",
+                    text = sceneSubtitle,
                     style = MaterialTheme.typography.labelLarge,
                     color = ComicInkBlack,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -100,7 +128,7 @@ fun VictoryGateScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = if (isCh1) "THE SCHOOL GATE" else "VALVE SEALED!",
+                text = sceneHeadline,
                 style = MaterialTheme.typography.displayMedium,
                 color = ToxicLime,
                 textAlign = TextAlign.Center
@@ -112,30 +140,30 @@ fun VictoryGateScreen(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = SwampCard
             ) {
-                Image(
-                    painter = painterResource(
-                        id = if (isCh1) {
-                            R.drawable.img_outbreak_begins_3d_1796553546400
-                        } else {
-                            R.drawable.img_dr_usahin_3d_1796553532162
-                        }
-                    ),
-                    contentDescription = if (isCh1) "Kabacan National High School gate" else "Dr. Nathan Usahin's laboratory sealed",
+                MovingNarrationArtwork(
+                    artRes = if (chapter == ChapterId.CHAPTER_1 || chapter == ChapterId.CHAPTER_5) {
+                        R.drawable.img_kabzat_school_gate_realistic_1797051200965
+                    } else {
+                        R.drawable.img_outbreak_begins_3d_1796553546400
+                    },
+                    artType = if (chapter == ChapterId.CHAPTER_1 || chapter == ChapterId.CHAPTER_5) {
+                        PrologueArt.SCHOOL_GATE
+                    } else {
+                        PrologueArt.OUTBREAK_BEGINS
+                    },
+                    contentDescription = sceneHeadline,
+                    panelSeed = chapter.number,
+                    isNarrating = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(225.dp),
-                    contentScale = ContentScale.Crop
+                        .height(225.dp)
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = if (isCh1) {
-                    "You turn onto Mapanao Street. The big metal gate of Kabacan National High School creaks open just enough for you to slip inside. Surviving teachers pull you in and lock the gate behind you."
-                } else {
-                    "You slam the heavy red containment wheel shut with all your strength! The glowing formula leak stops pouring into the irrigation canal as Dr. Nathan Usahin collapses against the lab console."
-                },
+                text = sceneNarrative,
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
                 textAlign = TextAlign.Center
@@ -144,16 +172,16 @@ fun VictoryGateScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             ComicSpeechBubble(
-                speaker = if (isCh1) "TEACHER" else "DR. NATHAN USAHIN",
-                text = if (isCh1) stringResource(R.string.teacher_quote) else stringResource(R.string.dr_usahin_quote),
-                speakerColor = if (isCh1) ToxicLime else HazardAmber,
+                speaker = quoteSpeaker,
+                text = quoteText,
+                speakerColor = if (chapter == ChapterId.CHAPTER_1 || chapter == ChapterId.CHAPTER_5) ToxicLime else HazardAmber,
                 subNote = "Time Left: ${uiState.formattedTimer}"
             )
 
             Spacer(modifier = Modifier.height(22.dp))
 
             ComicActionButton(
-                text = if (isCh1) "CHAPTER 1 COMPLETE" else "CHAPTER 2 COMPLETE",
+                text = "${chapter.badge} COMPLETE",
                 onClick = onContinueToCleared,
                 testTag = "continue_cleared_button",
                 icon = Icons.AutoMirrored.Filled.ArrowForward,
@@ -166,13 +194,15 @@ fun VictoryGateScreen(
 @Composable
 fun ChapterClearedScreen(
     uiState: GameUiState,
-    onContinueToChapter2: () -> Unit,
+    onContinueToNextChapter: () -> Unit,
     onPlayAgain: () -> Unit,
     onReturnToTitle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onReturnToTitle)
-    val isCh1 = uiState.selectedChapter == ChapterId.CHAPTER_1
+    val chapter = uiState.selectedChapter
+    val isCh1 = chapter == ChapterId.CHAPTER_1
+    val nextChapter = chapter.nextChapter()
 
     Box(
         modifier = modifier
@@ -202,7 +232,7 @@ fun ChapterClearedScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = stringResource(if (isCh1) R.string.chapter_cleared_title else R.string.chapter2_cleared_title),
+                text = "${chapter.badge} CLEARED",
                 style = MaterialTheme.typography.displayLarge,
                 color = ToxicLime,
                 textAlign = TextAlign.Center
@@ -219,7 +249,7 @@ fun ChapterClearedScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "${uiState.selectedChapter.badge} REPORT — ${uiState.selectedCharacter.displayName}",
+                        text = "${chapter.badge} REPORT — ${uiState.selectedCharacter.displayName}",
                         style = MaterialTheme.typography.labelLarge,
                         color = HazardAmber
                     )
@@ -248,11 +278,19 @@ fun ChapterClearedScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            val epilogueText = when (chapter) {
+                ChapterId.CHAPTER_1 -> stringResource(R.string.chapter_cleared_epilogue)
+                ChapterId.CHAPTER_2 -> stringResource(R.string.chapter2_cleared_epilogue)
+                ChapterId.CHAPTER_3 -> stringResource(R.string.chapter3_cleared_epilogue)
+                ChapterId.CHAPTER_4 -> stringResource(R.string.chapter4_cleared_epilogue)
+                ChapterId.CHAPTER_5 -> stringResource(R.string.chapter5_cleared_epilogue)
+            }
+
             ComicSpeechBubble(
                 speaker = "EPILOGUE",
-                text = stringResource(if (isCh1) R.string.chapter_cleared_epilogue else R.string.chapter2_cleared_epilogue),
-                speakerColor = HazardAmber,
-                subNote = "Kabacan Outbreak"
+                text = epilogueText,
+                speakerColor = if (chapter == ChapterId.CHAPTER_5) ToxicLime else HazardAmber,
+                subNote = chapter.title
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -263,24 +301,29 @@ fun ChapterClearedScreen(
                 border = BorderStroke(1.5.dp, ToxicLime.copy(alpha = 0.65f))
             ) {
                 Text(
-                    text = stringResource(if (isCh1) R.string.to_be_continued else R.string.to_be_continued_ch3),
+                    text = if (nextChapter != null) {
+                        "NEXT: ${nextChapter.badge} — ${nextChapter.title}"
+                    } else {
+                        stringResource(R.string.the_end_badge)
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     color = HazardGold,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
                 )
             }
 
             Spacer(modifier = Modifier.height(22.dp))
 
-            if (isCh1) {
+            if (nextChapter != null) {
                 ComicActionButton(
                     text = if (uiState.isOnline) {
-                        stringResource(R.string.btn_continue_chapter2)
+                        "CONTINUE TO ${nextChapter.badge}"
                     } else {
-                        "CONNECT ONLINE FOR CHAPTER 2"
+                        "CONNECT ONLINE FOR ${nextChapter.badge}"
                     },
-                    onClick = onContinueToChapter2,
-                    testTag = "continue_chapter2_button",
+                    onClick = onContinueToNextChapter,
+                    testTag = "continue_next_chapter_button",
                     icon = if (uiState.isOnline) Icons.Filled.Science else Icons.Filled.Lock,
                     containerColor = HazardAmber
                 )

@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -51,9 +50,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +61,7 @@ import com.example.model.PrologueArt
 import com.example.ui.components.ComicActionButton
 import com.example.ui.components.ComicPanelCard
 import com.example.ui.components.ComicSpeechBubble
+import com.example.ui.components.MovingNarrationArtwork
 import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.DeepJungleInk
 import com.example.ui.theme.HazardAmber
@@ -93,11 +91,7 @@ fun PrologueScreen(
         runCatching { focusRequester.requestFocus() }
     }
 
-    val panels = if (selectedChapter == ChapterId.CHAPTER_1) {
-        Chapter1Script.prologuePanels
-    } else {
-        Chapter1Script.chapter2Panels
-    }
+    val panels = Chapter1Script.panelsFor(selectedChapter)
     val panel = panels[panelIndex.coerceIn(0, panels.lastIndex)]
     val isLast = panelIndex >= panels.lastIndex
 
@@ -252,13 +246,15 @@ fun PrologueScreen(
                                 containerColor = SwampCard
                             ) {
                                 Box(modifier = Modifier.fillMaxWidth()) {
-                                    Image(
-                                        painter = painterResource(id = artRes),
+                                    MovingNarrationArtwork(
+                                        artRes = artRes,
+                                        artType = currentPanel.art,
                                         contentDescription = currentPanel.sceneTag,
+                                        panelSeed = panelIndex,
+                                        isNarrating = isNarrating,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .aspectRatio(16f / 9f),
-                                        contentScale = ContentScale.Crop
+                                            .aspectRatio(16f / 9f)
                                     )
                                     Surface(
                                         color = ToxicLime,
@@ -318,7 +314,7 @@ fun PrologueScreen(
                                 speaker = currentPanel.speaker,
                                 text = currentPanel.narration,
                                 speakerColor = speakerColor,
-                                subNote = if (selectedChapter == ChapterId.CHAPTER_1) "Scary Prologue Voice" else "Chapter 2 Briefing"
+                                subNote = "${selectedChapter.badge}: ${selectedChapter.title}"
                             )
 
                             Row(
@@ -371,9 +367,12 @@ fun PrologueScreen(
                             containerColor = SwampCard
                         ) {
                             Box(modifier = Modifier.fillMaxWidth()) {
-                                Image(
-                                    painter = painterResource(id = artRes),
+                                MovingNarrationArtwork(
+                                    artRes = artRes,
+                                    artType = currentPanel.art,
                                     contentDescription = currentPanel.sceneTag,
+                                    panelSeed = panelIndex,
+                                    isNarrating = isNarrating,
                                     modifier = if (isPcMode) {
                                         Modifier
                                             .fillMaxWidth()
@@ -382,8 +381,7 @@ fun PrologueScreen(
                                         Modifier
                                             .fillMaxWidth()
                                             .height(250.dp)
-                                    },
-                                    contentScale = ContentScale.Crop
+                                    }
                                 )
                                 Surface(
                                     color = ToxicLime,
@@ -440,7 +438,7 @@ fun PrologueScreen(
                             speaker = currentPanel.speaker,
                             text = currentPanel.narration,
                             speakerColor = speakerColor,
-                            subNote = if (selectedChapter == ChapterId.CHAPTER_1) "Scary Prologue Voice" else "Chapter 2 Briefing"
+                            subNote = "${selectedChapter.badge}: ${selectedChapter.title}"
                         )
                     }
                 }

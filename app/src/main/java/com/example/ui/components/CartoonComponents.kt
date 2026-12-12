@@ -1,8 +1,17 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +25,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -37,22 +47,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.PrologueArt
 import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.ComicPaperCream
 import com.example.ui.theme.HazardAmber
+import com.example.ui.theme.HazardGold
+import com.example.ui.theme.OutbreakRed
 import com.example.ui.theme.SwampCard
 import com.example.ui.theme.ToxicEmerald
 import com.example.ui.theme.ToxicLime
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun ComicPanelCard(
@@ -301,7 +324,7 @@ fun KabacanRouteProgressBar(
                 )
                 Icon(
                     imageVector = Icons.Filled.School,
-                    contentDescription = "Kabacan National High School Gate",
+                    contentDescription = "Kabzat National High School Gate",
                     tint = HazardAmber,
                     modifier = Modifier.size(15.dp)
                 )
@@ -327,7 +350,7 @@ fun KabacanRouteProgressBar(
                         )
                     )
             )
-            // L-Road checkpoint ticks at 25% (Osias HS) & 75% (Right Turn Houses)
+            // L-Road checkpoint ticks at 25% (Wizard of Oz HS) & 75% (Right Turn Houses)
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.25f)
@@ -357,3 +380,202 @@ fun KabacanRouteProgressBar(
         }
     }
 }
+
+@Composable
+fun MovingNarrationArtwork(
+    artRes: Int,
+    artType: PrologueArt,
+    contentDescription: String,
+    panelSeed: Int,
+    isNarrating: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "narration_motion_$panelSeed")
+    val cameraPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 7500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "ken_burns_phase"
+    )
+    val particleLoop by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "particle_loop"
+    )
+
+    val dirX = if (panelSeed % 2 == 0) 1f else -1f
+    val dirY = if (panelSeed % 3 == 0) -1f else 1f
+    val zoom = 1.08f + cameraPhase * 0.14f + (if (isNarrating) 0.02f * sin(particleLoop * 4f * PI).toFloat() else 0f)
+    val panX = (cameraPhase - 0.5f) * 34f * dirX
+    val panY = (cameraPhase - 0.5f) * 18f * dirY
+    val tiltDeg = (cameraPhase - 0.5f) * 1.4f * dirX
+
+    Box(
+        modifier = modifier.clipToBounds()
+    ) {
+        Image(
+            painter = painterResource(id = artRes),
+            contentDescription = contentDescription,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = zoom
+                    scaleY = zoom
+                    translationX = panX
+                    translationY = panY
+                    rotationZ = tiltDeg
+                },
+            contentScale = ContentScale.Crop
+        )
+
+        // Live cinematic atmospheric motion overlay over the scene
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val t = particleLoop * 2f * PI.toFloat()
+
+            when (artType) {
+                PrologueArt.LAB_EXPLOSION -> {
+                    // Flickering orange blast glow + billowing toxic emerald smoke + rising embers + rain streaks
+                    val pulse = 0.20f + 0.14f * sin(t * 3f)
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(HazardAmber.copy(alpha = pulse), Color.Transparent),
+                            center = Offset(w * 0.48f, h * 0.62f),
+                            radius = w * 0.55f
+                        ),
+                        size = size
+                    )
+                    for (s in 0..4) {
+                        val drift = ((particleLoop + s * 0.2f) % 1f)
+                        val sx = w * (0.28f + s * 0.11f) + sin(t + s) * 18f
+                        val sy = h * (0.72f - drift * 0.78f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(ToxicLime.copy(alpha = (1f - drift) * 0.28f), Color.Transparent),
+                                center = Offset(sx, sy),
+                                radius = w * 0.18f
+                            ),
+                            radius = w * 0.18f,
+                            center = Offset(sx, sy)
+                        )
+                    }
+                    for (e in 0..18) {
+                        val progress = (particleLoop * 1.4f + e * 0.13f) % 1f
+                        val ex = w * (0.14f + ((e * 37) % 72) / 100f) + sin(t * 2f + e) * 14f
+                        val ey = h * (0.95f - progress * 0.92f)
+                        drawCircle(
+                            color = (if (e % 3 == 0) ToxicLime else HazardGold).copy(alpha = (1f - progress) * 0.85f),
+                            radius = 2.2f + (e % 3) * 1.4f,
+                            center = Offset(ex, ey)
+                        )
+                    }
+                    for (r in 0..16) {
+                        val rx = ((r * 83f + particleLoop * w * 0.8f) % (w + 40f)) - 20f
+                        val ry = ((r * 47f + particleLoop * h * 1.8f) % h)
+                        drawLine(
+                            color = Color(0xFFBAE6FD).copy(alpha = 0.22f),
+                            start = Offset(rx, ry),
+                            end = Offset(rx - 8f, ry + 20f),
+                            strokeWidth = 1.6f,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+                PrologueArt.DR_USAHIN, PrologueArt.LAB_EXTERIOR -> {
+                    // Sweeping teal containment light beam + floating bio-formula motes
+                    val sweepX = w * (0.22f + 0.52f * cameraPhase)
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(ToxicLime.copy(alpha = 0.20f), Color.Transparent),
+                            center = Offset(sweepX, h * 0.45f),
+                            radius = w * 0.38f
+                        ),
+                        topLeft = Offset(sweepX - w * 0.38f, h * 0.08f),
+                        size = Size(w * 0.76f, h * 0.76f)
+                    )
+                    for (m in 0..14) {
+                        val prog = (particleLoop + m * 0.17f) % 1f
+                        val mx = w * (0.12f + ((m * 43) % 76) / 100f) + cos(t + m) * 12f
+                        val my = h * (0.92f - prog * 0.86f)
+                        drawCircle(
+                            color = Color(0xFF67E8F9).copy(alpha = sin(prog * PI).toFloat() * 0.65f),
+                            radius = 2f + (m % 3) * 1.1f,
+                            center = Offset(mx, my)
+                        )
+                    }
+                }
+                PrologueArt.OUTBREAK_BEGINS -> {
+                    // Drifting eerie mist clouds + swaying flashlight beam + falling spores
+                    for (f in 0..3) {
+                        val fx = ((particleLoop * w * 0.9f + f * w * 0.32f) % (w * 1.4f)) - w * 0.2f
+                        val fy = h * (0.58f + f * 0.09f) + sin(t + f) * 8f
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFF2DD4BF).copy(alpha = 0.22f), Color.Transparent),
+                                center = Offset(fx, fy),
+                                radius = w * 0.26f
+                            ),
+                            topLeft = Offset(fx - w * 0.26f, fy - h * 0.10f),
+                            size = Size(w * 0.52f, h * 0.20f)
+                        )
+                    }
+                    for (s in 0..12) {
+                        val prog = (particleLoop + s * 0.23f) % 1f
+                        val sx = w * (0.08f + ((s * 53) % 84) / 100f) + sin(t + s) * 10f
+                        val sy = h * (0.12f + prog * 0.80f)
+                        drawCircle(
+                            color = ToxicEmerald.copy(alpha = sin(prog * PI).toFloat() * 0.55f),
+                            radius = 2.1f + (s % 2),
+                            center = Offset(sx, sy)
+                        )
+                    }
+                }
+                PrologueArt.SCHOOL_GATE -> {
+                    // Gentle drifting sunlight/breeze dust motes + moving sky cloud glint
+                    val glintX = w * (0.15f + cameraPhase * 0.70f)
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFEF08A).copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(glintX, h * 0.28f),
+                            radius = w * 0.34f
+                        ),
+                        topLeft = Offset(glintX - w * 0.34f, h * 0.02f),
+                        size = Size(w * 0.68f, h * 0.52f)
+                    )
+                    for (d in 0..12) {
+                        val prog = (particleLoop + d * 0.19f) % 1f
+                        val dx = w * (0.06f + ((d * 61 + prog * 28f) % 88f) / 100f)
+                        val dy = h * (0.20f + ((d * 37) % 66) / 100f) + sin(t + d) * 10f
+                        drawCircle(
+                            color = Color.White.copy(alpha = sin(prog * PI).toFloat() * 0.45f),
+                            radius = 1.8f + (d % 2),
+                            center = Offset(dx, dy)
+                        )
+                    }
+                }
+            }
+
+            // Subtle cinematic top/bottom vignette for depth
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = 0.24f),
+                        Color.Transparent,
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.34f)
+                    )
+                ),
+                size = size
+            )
+        }
+    }
+}
+

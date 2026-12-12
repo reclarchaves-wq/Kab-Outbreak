@@ -15,6 +15,8 @@ val OsiasMaleBlue = Color(0xFF3B82F6)
 val OsiasMaleBlueLight = Color(0xFF60A5FA)
 val OsiasFemalePurple = Color(0xFFA855F7)
 val OsiasFemalePurpleLight = Color(0xFFC084FC)
+val OsiasFemaleRed = Color(0xFFDC2626)
+val OsiasFemalePaldaBlue = Color(0xFF1D4ED8)
 
 // UI & Realistic Environment Accents
 val HazardAmber = Color(0xFFF59E0B)

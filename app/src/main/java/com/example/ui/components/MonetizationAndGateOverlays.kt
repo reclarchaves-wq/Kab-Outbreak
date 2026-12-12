@@ -65,8 +65,9 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun OnlineRequiredOverlay(
+    chapterBadge: String,
     isOnline: Boolean,
-    isMidChapter2Run: Boolean,
+    isMidOnlineRun: Boolean,
     onRetryConnection: () -> Unit,
     onOpenInternetSettings: () -> Unit,
     onPlayChapter1Offline: () -> Unit,
@@ -111,7 +112,7 @@ fun OnlineRequiredOverlay(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (isOnline) "CONNECTION RESTORED" else "ONLINE REQUIRED • CHAPTER 2",
+                            text = if (isOnline) "CONNECTION RESTORED" else "ONLINE REQUIRED • $chapterBadge",
                             style = MaterialTheme.typography.labelLarge,
                             color = ComicInkBlack,
                             fontWeight = FontWeight.ExtraBold
@@ -137,14 +138,14 @@ fun OnlineRequiredOverlay(
                 }
 
                 Text(
-                    text = if (isOnline) "READY TO CONTINUE CHAPTER 2" else "CONNECT TO CONTINUE CHAPTER 2",
+                    text = if (isOnline) "READY TO CONTINUE $chapterBadge" else "CONNECT TO CONTINUE $chapterBadge",
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
 
                 Text(
-                    text = "Chapter 1 is 100% playable offline anytime. Continuing into Chapter 2 (Dr. Usahin's Lab) requires an active internet connection.",
+                    text = "Chapter 1 is 100% playable offline anytime. Continuing into Chapters 2–5 requires an active internet connection.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Color(0xFFD1FAE5),
                     textAlign = TextAlign.Center
@@ -181,7 +182,7 @@ fun OnlineRequiredOverlay(
                 }
 
                 ComicActionButton(
-                    text = if (isOnline) "CONTINUE CHAPTER 2" else "RETRY CONNECTION",
+                    text = if (isOnline) "CONTINUE $chapterBadge" else "RETRY CONNECTION",
                     onClick = onRetryConnection,
                     testTag = "retry_chapter2_connection_button",
                     icon = if (isOnline) Icons.Filled.PlayArrow else Icons.Filled.Refresh,
@@ -196,7 +197,7 @@ fun OnlineRequiredOverlay(
                     containerColor = Color(0xFF93C5FD)
                 )
 
-                if (!isMidChapter2Run) {
+                if (!isMidOnlineRun) {
                     ComicActionButton(
                         text = "PLAY CHAPTER 1 (OFFLINE)",
                         onClick = onPlayChapter1Offline,
@@ -215,7 +216,7 @@ fun OnlineRequiredOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (isMidChapter2Run) {
+                        if (isMidOnlineRun) {
                             Icon(
                                 imageVector = Icons.Filled.Home,
                                 contentDescription = null,
@@ -224,7 +225,7 @@ fun OnlineRequiredOverlay(
                             )
                         }
                         Text(
-                            text = if (isMidChapter2Run) "RETURN TO TITLE" else "CLOSE",
+                            text = if (isMidOnlineRun) "RETURN TO TITLE" else "CLOSE",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color(0xFFCBD5E1)
                         )

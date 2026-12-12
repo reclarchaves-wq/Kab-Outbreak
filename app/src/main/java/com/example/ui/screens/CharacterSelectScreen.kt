@@ -60,7 +60,7 @@ import com.example.ui.components.ComicSpeechBubble
 import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.DeepJungleInk
 import com.example.ui.theme.HazardAmber
-import com.example.ui.theme.OsiasFemalePurple
+import com.example.ui.theme.OsiasFemaleRed
 import com.example.ui.theme.OsiasMaleBlue
 import com.example.ui.theme.SwampCard
 import com.example.ui.theme.SwampCardElevated
@@ -145,7 +145,7 @@ fun CharacterSelectScreen(
                     ) {
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_MALE,
-                            imageRes = R.drawable.img_osias_male_3d_1796553530804,
+                            imageRes = R.drawable.img_osias_male_realistic_1797051199636,
                             accentColor = OsiasMaleBlue,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_MALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_MALE) },
@@ -153,8 +153,8 @@ fun CharacterSelectScreen(
                         )
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_FEMALE,
-                            imageRes = R.drawable.img_osias_female_3d_1796553530599,
-                            accentColor = OsiasFemalePurple,
+                            imageRes = R.drawable.img_osias_female_realistic_1797051200738,
+                            accentColor = OsiasFemaleRed,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_FEMALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_FEMALE) },
                             modifier = Modifier.weight(1f)
@@ -167,7 +167,7 @@ fun CharacterSelectScreen(
                     ) {
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_MALE,
-                            imageRes = R.drawable.img_osias_male_3d_1796553530804,
+                            imageRes = R.drawable.img_osias_male_realistic_1797051199636,
                             accentColor = OsiasMaleBlue,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_MALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_MALE) },
@@ -175,8 +175,8 @@ fun CharacterSelectScreen(
                         )
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_FEMALE,
-                            imageRes = R.drawable.img_osias_female_3d_1796553530599,
-                            accentColor = OsiasFemalePurple,
+                            imageRes = R.drawable.img_osias_female_realistic_1797051200738,
+                            accentColor = OsiasFemaleRed,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_FEMALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_FEMALE) },
                             modifier = Modifier.fillMaxWidth()
@@ -190,13 +190,20 @@ fun CharacterSelectScreen(
             val speakerColor = if (selectedCharacter == CharacterChoice.OSIAS_MALE) {
                 OsiasMaleBlue
             } else {
-                OsiasFemalePurple
+                OsiasFemaleRed
             }
 
-            val quote = if (selectedChapter == ChapterId.CHAPTER_1) {
-                stringResource(R.string.osias_quote)
+            val quote = when (selectedChapter) {
+                ChapterId.CHAPTER_1 -> stringResource(R.string.osias_quote)
+                ChapterId.CHAPTER_2 -> stringResource(R.string.osias_quote_ch2)
+                ChapterId.CHAPTER_3 -> stringResource(R.string.osias_quote_ch3)
+                ChapterId.CHAPTER_4 -> stringResource(R.string.osias_quote_ch4)
+                ChapterId.CHAPTER_5 -> stringResource(R.string.osias_quote_ch5)
+            }
+            val runButtonLabel = if (selectedChapter == ChapterId.CHAPTER_1) {
+                stringResource(R.string.btn_begin_run)
             } else {
-                stringResource(R.string.osias_quote_ch2)
+                "BEGIN ${selectedChapter.badge} RUN"
             }
 
             if (isWideLandscape) {
@@ -218,11 +225,7 @@ fun CharacterSelectScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         ComicActionButton(
-                            text = if (selectedChapter == ChapterId.CHAPTER_1) {
-                                stringResource(R.string.btn_begin_run)
-                            } else {
-                                stringResource(R.string.btn_begin_run_ch2)
-                            },
+                            text = runButtonLabel,
                             onClick = onBeginRun,
                             testTag = "begin_run_button",
                             icon = Icons.Filled.DirectionsRun,
@@ -249,11 +252,7 @@ fun CharacterSelectScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 ComicActionButton(
-                    text = if (selectedChapter == ChapterId.CHAPTER_1) {
-                        stringResource(R.string.btn_begin_run)
-                    } else {
-                        stringResource(R.string.btn_begin_run_ch2)
-                    },
+                    text = runButtonLabel,
                     onClick = onBeginRun,
                     testTag = "begin_run_button",
                     icon = Icons.Filled.DirectionsRun,
@@ -308,7 +307,8 @@ private fun CharacterChoiceCard(
                         .size(width = 96.dp, height = 122.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .border(2.dp, accentColor, RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter
                 )
                 if (isSelected) {
                     Icon(

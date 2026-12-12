@@ -197,7 +197,6 @@ class MainActivity : ComponentActivity() {
                                     onSetSprinting = viewModel::setSprinting,
                                     onDodge = viewModel::triggerDodge,
                                     onStrikeOrFire = viewModel::triggerStrikeOrFire,
-                                    onSealValve = viewModel::sealValveTap,
                                     onCycleLayoutMode = viewModel::cycleLayoutMode,
                                     onPause = viewModel::pauseGame,
                                     onResume = viewModel::resumeGame,
@@ -211,7 +210,7 @@ class MainActivity : ComponentActivity() {
                                 )
                                 GameScreen.CHAPTER_CLEARED -> ChapterClearedScreen(
                                     uiState = uiState,
-                                    onContinueToChapter2 = viewModel::continueToChapter2,
+                                    onContinueToNextChapter = viewModel::continueToNextChapter,
                                     onPlayAgain = viewModel::startChapterRun,
                                     onReturnToTitle = viewModel::returnToTitle
                                 )
@@ -233,12 +232,15 @@ class MainActivity : ComponentActivity() {
                         }
 
                         if (uiState.showOnlineRequiredDialog) {
-                            val isMidCh2 = uiState.currentScreen == GameScreen.PLAYING &&
-                                uiState.selectedChapter == ChapterId.CHAPTER_2
+                            val isMidOnline = uiState.currentScreen == GameScreen.PLAYING &&
+                                uiState.selectedChapter.requiresOnline
+                            val targetBadge = uiState.pendingOnlineAction?.chapter?.badge
+                                ?: uiState.selectedChapter.badge
                             OnlineRequiredOverlay(
+                                chapterBadge = targetBadge,
                                 isOnline = uiState.isOnline,
-                                isMidChapter2Run = isMidCh2,
-                                onRetryConnection = viewModel::retryConnectionForChapter2,
+                                isMidOnlineRun = isMidOnline,
+                                onRetryConnection = viewModel::retryConnectionForChapter,
                                 onOpenInternetSettings = {
                                     val panelIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                                         Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
@@ -254,7 +256,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPlayChapter1Offline = viewModel::playChapter1Offline,
                                 onDismissOrReturnTitle = {
-                                    if (isMidCh2) {
+                                    if (isMidOnline) {
                                         viewModel.dismissOnlineRequiredDialog()
                                         viewModel.returnToTitle()
                                     } else {

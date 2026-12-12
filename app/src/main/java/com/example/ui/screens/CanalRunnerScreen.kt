@@ -67,7 +67,7 @@ import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.DeepJungleInk
 import com.example.ui.theme.HazardAmber
 import com.example.ui.theme.HazardGold
-import com.example.ui.theme.OsiasFemalePurple
+import com.example.ui.theme.OsiasFemaleRed
 import com.example.ui.theme.OsiasMaleBlue
 import com.example.ui.theme.OutbreakRed
 import com.example.ui.theme.SwampCard
@@ -84,7 +84,6 @@ fun CanalRunnerScreen(
     onSetSprinting: (Boolean) -> Unit,
     onDodge: () -> Unit,
     onStrikeOrFire: () -> Unit,
-    onSealValve: () -> Unit,
     onCycleLayoutMode: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -109,7 +108,7 @@ fun CanalRunnerScreen(
     val charAccent = if (uiState.selectedCharacter == CharacterChoice.OSIAS_MALE) {
         OsiasMaleBlue
     } else {
-        OsiasFemalePurple
+        OsiasFemaleRed
     }
 
     BoxWithConstraints(
@@ -136,9 +135,6 @@ fun CanalRunnerScreen(
                             }
                             Key.F, Key.J, Key.Enter -> {
                                 onStrikeOrFire(); true
-                            }
-                            Key.E -> {
-                                onSealValve(); true
                             }
                             Key.Escape, Key.P -> {
                                 if (uiState.activeUpgradeAd == null && !uiState.showOnlineRequiredDialog) {
@@ -421,34 +417,6 @@ fun CanalRunnerScreen(
                     text = banner.line,
                     speakerColor = if (banner.speaker == "OSIAS") charAccent else HazardAmber,
                     subNote = banner.subNote
-                )
-            }
-        }
-
-        // Chapter 2 Final Lab Containment Valve Climax Button
-        if (uiState.isValveEncounterActive) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(
-                        bottom = 36.dp,
-                        start = 24.dp,
-                        end = 24.dp
-                    )
-                    .widthIn(max = 340.dp)
-            ) {
-                ComicActionButton(
-                    text = if (isPcView) {
-                        "SEAL VALVE (${uiState.valveSealTaps}/5) [E]"
-                    } else {
-                        "SEAL VALVE (${uiState.valveSealTaps}/5)"
-                    },
-                    onClick = onSealValve,
-                    testTag = "seal_valve_button",
-                    icon = Icons.Filled.Build,
-                    containerColor = OutbreakRed,
-                    contentColor = Color.White
                 )
             }
         }

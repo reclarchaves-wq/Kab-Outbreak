@@ -19,8 +19,8 @@ data class GamePreferences(
     val layoutMode: DisplayLayoutMode = DisplayLayoutMode.PC,
     val bestRemainingSeconds: Int? = null,
     val chaptersClearedCount: Int = 0,
-    val bestChapter2RemainingSeconds: Int? = null,
-    val chapter2ClearedCount: Int = 0,
+    val chapterBestSeconds: Map<ChapterId, Int> = emptyMap(),
+    val chapterClearedCounts: Map<ChapterId, Int> = emptyMap(),
     val lastCharacter: CharacterChoice = CharacterChoice.OSIAS_MALE
 )
 
@@ -30,9 +30,17 @@ class GamePreferencesRepository(private val context: Context) {
         val LAYOUT_MODE = stringPreferencesKey("layout_mode_v2")
         val BEST_REMAINING_SECONDS = intPreferencesKey("best_remaining_seconds")
         val CHAPTERS_CLEARED = intPreferencesKey("chapters_cleared")
-        val BEST_CH2_REMAINING_SECONDS = intPreferencesKey("best_ch2_remaining_seconds")
-        val CH2_CLEARED = intPreferencesKey("ch2_cleared")
         val LAST_CHARACTER = stringPreferencesKey("last_character")
+
+        fun bestSecondsKey(chapter: ChapterId) = when (chapter) {
+            ChapterId.CHAPTER_1 -> BEST_REMAINING_SECONDS
+            else -> intPreferencesKey("best_ch${chapter.number}_v2_remaining_seconds")
+        }
+
+        fun clearedCountKey(chapter: ChapterId) = when (chapter) {
+            ChapterId.CHAPTER_1 -> CHAPTERS_CLEARED
+            else -> intPreferencesKey("ch${chapter.number}_v2_cleared")
+        }
     }
 
     val preferencesFlow: Flow<GamePreferences> = context.gameDataStore.data.map { prefs ->
@@ -42,13 +50,22 @@ class GamePreferencesRepository(private val context: Context) {
         val modeName = prefs[Keys.LAYOUT_MODE]
         val layoutMode = DisplayLayoutMode.entries.firstOrNull { it.name == modeName }
             ?: DisplayLayoutMode.PC
+
+        val bestMap = mutableMapOf<ChapterId, Int>()
+        val clearedMap = mutableMapOf<ChapterId, Int>()
+        ChapterId.entries.forEach { chapter ->
+            prefs[Keys.bestSecondsKey(chapter)]?.let { bestMap[chapter] = it }
+            val count = prefs[Keys.clearedCountKey(chapter)] ?: 0
+            if (count > 0) clearedMap[chapter] = count
+        }
+
         GamePreferences(
             soundEnabled = prefs[Keys.SOUND_ENABLED] ?: true,
             layoutMode = layoutMode,
             bestRemainingSeconds = prefs[Keys.BEST_REMAINING_SECONDS],
             chaptersClearedCount = prefs[Keys.CHAPTERS_CLEARED] ?: 0,
-            bestChapter2RemainingSeconds = prefs[Keys.BEST_CH2_REMAINING_SECONDS],
-            chapter2ClearedCount = prefs[Keys.CH2_CLEARED] ?: 0,
+            chapterBestSeconds = bestMap,
+            chapterClearedCounts = clearedMap,
             lastCharacter = character
         )
     }
@@ -73,21 +90,14 @@ class GamePreferencesRepository(private val context: Context) {
 
     suspend fun recordChapterCleared(chapter: ChapterId, remainingSeconds: Int) {
         context.gameDataStore.edit { prefs ->
-            if (chapter == ChapterId.CHAPTER_1) {
-                val currentBest = prefs[Keys.BEST_REMAINING_SECONDS]
-                if (currentBest == null || remainingSeconds > currentBest) {
-                    prefs[Keys.BEST_REMAINING_SECONDS] = remainingSeconds
-                }
-                val currentCount = prefs[Keys.CHAPTERS_CLEARED] ?: 0
-                prefs[Keys.CHAPTERS_CLEARED] = currentCount + 1
-            } else {
-                val currentBest = prefs[Keys.BEST_CH2_REMAINING_SECONDS]
-                if (currentBest == null || remainingSeconds > currentBest) {
-                    prefs[Keys.BEST_CH2_REMAINING_SECONDS] = remainingSeconds
-                }
-                val currentCount = prefs[Keys.CH2_CLEARED] ?: 0
-                prefs[Keys.CH2_CLEARED] = currentCount + 1
+            val bestKey = Keys.bestSecondsKey(chapter)
+            val countKey = Keys.clearedCountKey(chapter)
+            val currentBest = prefs[bestKey]
+            if (currentBest == null || remainingSeconds > currentBest) {
+                prefs[bestKey] = remainingSeconds
             }
+            val currentCount = prefs[countKey] ?: 0
+            prefs[countKey] = currentCount + 1
         }
     }
 }
