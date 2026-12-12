@@ -153,7 +153,7 @@ fun CharacterSelectScreen(
                         )
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_FEMALE,
-                            imageRes = R.drawable.img_osias_female_realistic_1797051200738,
+                            imageRes = R.drawable.osias_female_plain_palda_1797075406972,
                             accentColor = OsiasFemaleRed,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_FEMALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_FEMALE) },
@@ -175,7 +175,7 @@ fun CharacterSelectScreen(
                         )
                         CharacterChoiceCard(
                             choice = CharacterChoice.OSIAS_FEMALE,
-                            imageRes = R.drawable.img_osias_female_realistic_1797051200738,
+                            imageRes = R.drawable.osias_female_plain_palda_1797075406972,
                             accentColor = OsiasFemaleRed,
                             isSelected = selectedCharacter == CharacterChoice.OSIAS_FEMALE,
                             onClick = { onSelectCharacter(CharacterChoice.OSIAS_FEMALE) },
@@ -304,11 +304,11 @@ private fun CharacterChoiceCard(
                     painter = painterResource(id = imageRes),
                     contentDescription = choice.displayName,
                     modifier = Modifier
-                        .size(width = 96.dp, height = 122.dp)
+                        .size(width = 96.dp, height = 128.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .border(2.dp, accentColor, RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter
+                    alignment = Alignment.Center
                 )
                 if (isSelected) {
                     Icon(

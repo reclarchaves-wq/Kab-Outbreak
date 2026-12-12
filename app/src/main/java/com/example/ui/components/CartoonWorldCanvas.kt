@@ -651,45 +651,38 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             cornerRadius = CornerRadius(5f * heroScale, 5f * heroScale)
         )
 
-        // Female Uniform Bottom: Pleated Blue Palda School Skirt with realistic fabric pleats & waistband
+        // Female Uniform Bottom: Plain Solid Blue Palda (smooth unpleated A-line skirt)
         if (!isMale) {
             val skirtTopY = y - 92f * heroScale
             val skirtBotY = y - 46f * heroScale
             val skirtPath = Path().apply {
                 moveTo(drawPx - 23f * heroScale + hipSwayX, skirtTopY)
                 lineTo(drawPx + 23f * heroScale + hipSwayX, skirtTopY)
-                lineTo(drawPx + 36f * heroScale + hipSwayX * 1.28f, skirtBotY)
-                lineTo(drawPx - 36f * heroScale + hipSwayX * 1.28f, skirtBotY)
+                lineTo(drawPx + 35f * heroScale + hipSwayX * 1.24f, skirtBotY)
+                lineTo(drawPx - 35f * heroScale + hipSwayX * 1.24f, skirtBotY)
                 close()
             }
             drawPath(
                 path = skirtPath,
-                brush = Brush.verticalGradient(
-                    listOf(OsiasFemalePaldaBlue, Color(0xFF1E3A8A), Color(0xFF172554))
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color(0xFF1E3A8A), OsiasFemalePaldaBlue, Color(0xFF1E40AF), Color(0xFF172554)),
+                    startX = drawPx - 35f * heroScale,
+                    endX = drawPx + 35f * heroScale
                 )
             )
-            // Crisp dark navy waistband
+            // Subtle bottom hem & plain blue waistband matching the smooth plain palda
             drawLine(
-                color = Color(0xFF0F172A),
-                start = Offset(drawPx - 23f * heroScale + hipSwayX, skirtTopY + 2f * heroScale),
-                end = Offset(drawPx + 23f * heroScale + hipSwayX, skirtTopY + 2f * heroScale),
-                strokeWidth = 4.5f * heroScale
+                color = Color(0xFF0F172A).copy(alpha = 0.45f),
+                start = Offset(drawPx - 23f * heroScale + hipSwayX, skirtTopY + 1.5f * heroScale),
+                end = Offset(drawPx + 23f * heroScale + hipSwayX, skirtTopY + 1.5f * heroScale),
+                strokeWidth = 3f * heroScale
             )
-            // Realistic vertical skirt pleats (alternating deep fold & subtle sunlit ridge)
-            for (pleat in listOf(-17f, -10f, -3f, 4f, 11f, 18f)) {
-                drawLine(
-                    color = Color(0xFF0B132B).copy(alpha = 0.55f),
-                    start = Offset(drawPx + pleat * 0.72f * heroScale + hipSwayX, skirtTopY + 4f * heroScale),
-                    end = Offset(drawPx + pleat * 1.25f * heroScale + hipSwayX * 1.28f, skirtBotY - 1f * heroScale),
-                    strokeWidth = 2.4f * heroScale
-                )
-                drawLine(
-                    color = Color(0xFF60A5FA).copy(alpha = 0.16f),
-                    start = Offset(drawPx + (pleat + 1.8f) * 0.72f * heroScale + hipSwayX, skirtTopY + 5f * heroScale),
-                    end = Offset(drawPx + (pleat + 1.8f) * 1.25f * heroScale + hipSwayX * 1.28f, skirtBotY - 2f * heroScale),
-                    strokeWidth = 1.2f * heroScale
-                )
-            }
+            drawLine(
+                color = Color(0xFF0B132B).copy(alpha = 0.40f),
+                start = Offset(drawPx - 35f * heroScale + hipSwayX * 1.24f, skirtBotY - 1f * heroScale),
+                end = Offset(drawPx + 35f * heroScale + hipSwayX * 1.24f, skirtBotY - 1f * heroScale),
+                strokeWidth = 2f * heroScale
+            )
         }
 
         // 2. Realistic Anatomical Human Torso (Female: Red School Blouse; Male: White Polo Uniform)
@@ -742,9 +735,9 @@ private fun DrawScope.drawSecondPersonForegroundOsias(
             strokeWidth = 2f * heroScale
         )
 
-        // Uniform Collar (Male: Navy Blue Trim; Female: Crisp White Collar over Red Blouse)
-        val collarColorStart = if (isMale) OsiasMaleBlue else Color(0xFFF8FAFC)
-        val collarColorEnd = if (isMale) Color(0xFF1E3A8A) else Color(0xFFCBD5E1)
+        // Uniform Collar (Male: Navy Blue Trim; Female: Plain Red Collar matching Red Blouse)
+        val collarColorStart = if (isMale) OsiasMaleBlue else OsiasFemaleRed
+        val collarColorEnd = if (isMale) Color(0xFF1E3A8A) else Color(0xFFB91C1C)
         val collarPath = Path().apply {
             moveTo(drawPx + leanX * 0.4f + shoulderTwistX - 18f * heroScale, shoulderY)
             lineTo(drawPx + leanX * 0.4f + shoulderTwistX + 18f * heroScale, shoulderY)
