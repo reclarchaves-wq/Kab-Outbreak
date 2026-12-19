@@ -48,13 +48,13 @@ internal fun computeRoadCurveState(
 
     val cornerTurn = if (!isCh2) {
         when {
-            progress in 0.18f..0.32f -> {
-                val t = sin(((progress - 0.18f) / 0.14f) * PI).toFloat()
-                -1.15f * t // Turn LEFT at Wizard of Oz High School
+            progress in 0.15f..0.28f -> {
+                val t = sin(((progress - 0.15f) / 0.13f) * PI).toFloat()
+                -1.15f * t // Turn LEFT at Wizard of Oz High School (15s mark)
             }
-            progress in 0.68f..0.82f -> {
-                val t = sin(((progress - 0.68f) / 0.14f) * PI).toFloat()
-                +1.25f * t // Turn RIGHT onto Mapanao Street
+            progress in 0.72f..0.85f -> {
+                val t = sin(((progress - 0.72f) / 0.13f) * PI).toFloat()
+                +1.25f * t // Turn RIGHT onto Mapanao Street (55s mark)
             }
             else -> 0f
         }
@@ -985,9 +985,9 @@ internal fun DrawScope.drawCurvedRoadsideScenery(
         }
     }
 
-    // Wizard of Oz High School DepEd Building on LEFT (16%..34%)
-    if (!isCh2 && progress in 0.16f..0.34f) {
-        val cornerZ = ((progress - 0.16f) / 0.18f).coerceIn(0.06f, 0.72f)
+    // Wizard of Oz High School DepEd Building on LEFT (around 15s / 21.4%)
+    if (!isCh2 && progress in 0.14f..0.30f) {
+        val cornerZ = ((progress - 0.14f) / 0.16f).coerceIn(0.06f, 0.72f)
         val cornerY = projectY(cornerZ, horizonY, h)
         val cornerRoadCx = roadCenterX(cornerZ, curve)
         val cornerHalfW = halfRoadWidth(cornerZ, w)
@@ -999,9 +999,9 @@ internal fun DrawScope.drawCurvedRoadsideScenery(
         )
     }
 
-    // Right Turn Junction Sign onto Mapanao Street (68%..79%)
-    if (!isCh2 && progress in 0.68f..0.79f) {
-        val turnZ = ((progress - 0.68f) / 0.11f).coerceIn(0.08f, 0.68f)
+    // Right Turn Junction Sign onto Mapanao Street (around 55s / 78.6%)
+    if (!isCh2 && progress in 0.71f..0.83f) {
+        val turnZ = ((progress - 0.71f) / 0.12f).coerceIn(0.08f, 0.68f)
         val turnY = projectY(turnZ, horizonY, h)
         val turnRoadCx = roadCenterX(turnZ, curve)
         val turnHalfW = halfRoadWidth(turnZ, w)

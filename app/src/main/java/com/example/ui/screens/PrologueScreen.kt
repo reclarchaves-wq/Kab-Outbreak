@@ -218,6 +218,9 @@ fun PrologueScreen(
                     PrologueArt.OUTBREAK_BEGINS -> R.drawable.img_outbreak_begins_3d_1796553546400
                     PrologueArt.SCHOOL_GATE -> R.drawable.img_outbreak_begins_3d_1796553546400
                     PrologueArt.LAB_EXTERIOR -> R.drawable.img_dr_usahin_3d_1796553532162
+                    PrologueArt.CH2_MARKET -> R.drawable.ch2_kabacan_market_1797696376666
+                    PrologueArt.CH2_MARA_LITO -> R.drawable.ch2_mara_lito_fever_1797696374923
+                    PrologueArt.CH2_FIRST_WHISPERS -> R.drawable.ch2_first_whispers_1797696376540
                 }
                 val speakerColor = when (currentPanel.speaker) {
                     "OSIAS" -> OsiasMaleBlue

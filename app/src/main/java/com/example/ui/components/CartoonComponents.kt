@@ -64,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.model.Chapter1Timeline
 import com.example.model.PrologueArt
 import com.example.ui.theme.ComicInkBlack
 import com.example.ui.theme.ComicPaperCream
@@ -350,10 +351,10 @@ fun KabacanRouteProgressBar(
                         )
                     )
             )
-            // L-Road checkpoint ticks at 25% (Wizard of Oz HS) & 75% (Right Turn Houses)
+            // Route checkpoint ticks at 15s (Osias Basketball Court -> Oz HS) & 55s (Mapanao)
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.25f)
+                    .fillMaxWidth(Chapter1Timeline.COURT_END_FRACTION)
                     .height(10.dp)
             ) {
                 Box(
@@ -366,7 +367,7 @@ fun KabacanRouteProgressBar(
             }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.75f)
+                    .fillMaxWidth(Chapter1Timeline.OZ_HS_END_FRACTION)
                     .height(10.dp)
             ) {
                 Box(
@@ -558,6 +559,71 @@ fun MovingNarrationArtwork(
                             color = Color.White.copy(alpha = sin(prog * PI).toFloat() * 0.45f),
                             radius = 1.8f + (d % 2),
                             center = Offset(dx, dy)
+                        )
+                    }
+                }
+                PrologueArt.CH2_MARKET -> {
+                    // Warm late-afternoon golden sunbeam drifting across Kabacan market + breeze dust
+                    val sunX = w * (0.40f + cameraPhase * 0.25f)
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFDE68A).copy(alpha = 0.20f), Color.Transparent),
+                            center = Offset(sunX, h * 0.22f),
+                            radius = w * 0.42f
+                        ),
+                        topLeft = Offset(sunX - w * 0.42f, -h * 0.10f),
+                        size = Size(w * 0.84f, h * 0.64f)
+                    )
+                    for (d in 0..10) {
+                        val prog = (particleLoop + d * 0.21f) % 1f
+                        val dx = w * (0.08f + ((d * 59 + prog * 18f) % 84f) / 100f)
+                        val dy = h * (0.18f + ((d * 31) % 64) / 100f) + sin(t + d) * 6f
+                        drawCircle(
+                            color = Color(0xFFFEF3C7).copy(alpha = sin(prog * PI).toFloat() * 0.36f),
+                            radius = 1.6f + (d % 2),
+                            center = Offset(dx, dy)
+                        )
+                    }
+                }
+                PrologueArt.CH2_MARA_LITO -> {
+                    // Soft warm window light shaft + gentle rising tea steam wisps near left nightstand
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFDE68A).copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(w * 0.22f, h * 0.42f),
+                            radius = w * 0.36f
+                        ),
+                        topLeft = Offset(-w * 0.06f, h * 0.08f),
+                        size = Size(w * 0.68f, h * 0.68f)
+                    )
+                    for (s in 0..3) {
+                        val drift = (particleLoop + s * 0.25f) % 1f
+                        val sx = w * 0.19f + sin(t * 1.4f + s) * 10f
+                        val sy = h * (0.72f - drift * 0.32f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.White.copy(alpha = (1f - drift) * 0.18f), Color.Transparent),
+                                center = Offset(sx, sy),
+                                radius = w * 0.06f
+                            ),
+                            radius = w * 0.06f,
+                            center = Offset(sx, sy)
+                        )
+                    }
+                }
+                PrologueArt.CH2_FIRST_WHISPERS -> {
+                    // Quiet tense overcast mist drifting across the barangay street
+                    for (f in 0..2) {
+                        val fx = ((particleLoop * w * 0.7f + f * w * 0.42f) % (w * 1.4f)) - w * 0.2f
+                        val fy = h * (0.36f + f * 0.18f) + sin(t + f) * 5f
+                        drawOval(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color(0xFFCBD5E1).copy(alpha = 0.14f), Color.Transparent),
+                                center = Offset(fx, fy),
+                                radius = w * 0.30f
+                            ),
+                            topLeft = Offset(fx - w * 0.30f, fy - h * 0.12f),
+                            size = Size(w * 0.60f, h * 0.24f)
                         )
                     }
                 }

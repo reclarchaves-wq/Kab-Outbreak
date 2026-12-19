@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DirectionsRun
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.foundation.focusable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -200,10 +201,15 @@ fun CharacterSelectScreen(
                 ChapterId.CHAPTER_4 -> stringResource(R.string.osias_quote_ch4)
                 ChapterId.CHAPTER_5 -> stringResource(R.string.osias_quote_ch5)
             }
-            val runButtonLabel = if (selectedChapter == ChapterId.CHAPTER_1) {
-                stringResource(R.string.btn_begin_run)
+            val runButtonLabel = when (selectedChapter) {
+                ChapterId.CHAPTER_1 -> stringResource(R.string.btn_begin_run)
+                ChapterId.CHAPTER_2 -> "BEGIN 1-MIN DEFENSE"
+                else -> "BEGIN ${selectedChapter.badge} RUN"
+            }
+            val runButtonIcon = if (selectedChapter == ChapterId.CHAPTER_2) {
+                Icons.Filled.Shield
             } else {
-                "BEGIN ${selectedChapter.badge} RUN"
+                Icons.Filled.DirectionsRun
             }
 
             if (isWideLandscape) {
@@ -228,7 +234,7 @@ fun CharacterSelectScreen(
                             text = runButtonLabel,
                             onClick = onBeginRun,
                             testTag = "begin_run_button",
-                            icon = Icons.Filled.DirectionsRun,
+                            icon = runButtonIcon,
                             containerColor = if (selectedChapter == ChapterId.CHAPTER_1) ToxicLime else HazardAmber
                         )
                         if (isPcMode) {
@@ -255,7 +261,7 @@ fun CharacterSelectScreen(
                     text = runButtonLabel,
                     onClick = onBeginRun,
                     testTag = "begin_run_button",
-                    icon = Icons.Filled.DirectionsRun,
+                    icon = runButtonIcon,
                     containerColor = if (selectedChapter == ChapterId.CHAPTER_1) ToxicLime else HazardAmber
                 )
 

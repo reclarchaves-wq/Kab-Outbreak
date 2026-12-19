@@ -19,7 +19,9 @@ enum class SoundCue {
     HURT,
     DODGE,
     VICTORY,
-    DEFEAT
+    DEFEAT,
+    MG_BURST,
+    BARRICADE_HIT
 }
 
 class CartoonSoundEffects {
@@ -47,7 +49,64 @@ class CartoonSoundEffects {
                         listOf(330.0 to 130, 277.18 to 130, 220.0 to 240),
                         0.28f
                     )
+                    SoundCue.MG_BURST -> playMachineGunShot()
+                    SoundCue.BARRICADE_HIT -> playTone(115.0, 52.0, 65, 0.28f)
                 }
+            }
+        }
+    }
+
+    private fun playMachineGunShot() {
+        val sampleRate = 22050
+        val durationMs = 58
+        val count = (sampleRate * durationMs / 1000).coerceAtLeast(1)
+        val buffer = ShortArray(count)
+        var phase = 0.0
+        var seed = System.nanoTime().toInt()
+        for (i in 0 until count) {
+            val t = i.toDouble() / count
+            val freq = 185.0 - 110.0 * t
+            phase += 2.0 * PI * freq / sampleRate
+            // Fast xorshift pseudo-noise for crisp gunshot crack
+            seed = seed xor (seed shl 13)
+            seed = seed xor (seed ushr 17)
+            seed = seed xor (seed shl 5)
+            val noise = ((seed and 0xFFFF) / 32768.0) - 1.0
+            val crackEnv = kotlin.math.exp(-t * 14.0)
+            val thumpEnv = (1.0 - t) * (1.0 - t)
+            val sample = (noise * crackEnv * 0.65 + sin(phase) * thumpEnv * 0.55) * 0.26
+            buffer[i] = (sample.coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+        }
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(count * 2)
+        val track = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(sampleRate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf)
+            .setTransferMode(AudioTrack.MODE_STATIC)
+            .build()
+        try {
+            track.write(buffer, 0, count)
+            track.play()
+            Thread.sleep(durationMs.toLong() + 10L)
+        } finally {
+            runCatching {
+                track.stop()
+                track.release()
             }
         }
     }

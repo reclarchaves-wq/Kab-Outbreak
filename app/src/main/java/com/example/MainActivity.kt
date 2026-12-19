@@ -68,6 +68,7 @@ import com.example.ui.screens.CanalRunnerScreen
 import com.example.ui.screens.ChapterClearedScreen
 import com.example.ui.screens.CharacterSelectScreen
 import com.example.ui.screens.DefeatScreen
+import com.example.ui.screens.MunicipalDefenseScreen
 import com.example.ui.screens.PrologueScreen
 import com.example.ui.screens.TitleScreen
 import com.example.ui.screens.VictoryGateScreen
@@ -164,6 +165,7 @@ class MainActivity : ComponentActivity() {
                                 GameScreen.TITLE -> TitleScreen(
                                     uiState = uiState,
                                     onStartChapter = viewModel::startChapter,
+                                    onOpenMunicipalDefense = viewModel::openMunicipalDefense,
                                     onSelectLayoutMode = viewModel::setLayoutMode,
                                     onToggleSound = viewModel::toggleSound
                                 )
@@ -202,6 +204,16 @@ class MainActivity : ComponentActivity() {
                                     onResume = viewModel::resumeGame,
                                     onRestart = viewModel::startChapterRun,
                                     onReturnToTitle = viewModel::returnToTitle
+                                )
+                                GameScreen.MUNICIPAL_DEFENSE -> MunicipalDefenseScreen(
+                                    initialCharacter = uiState.selectedCharacter,
+                                    soundEnabled = uiState.soundEnabled,
+                                    onToggleSound = viewModel::toggleSound,
+                                    onPlaySoundCue = viewModel::playDefenseSound,
+                                    onBack = viewModel::returnToTitle,
+                                    isChapter2Mode = uiState.selectedChapter == ChapterId.CHAPTER_2,
+                                    onSelectCharacter = viewModel::selectCharacter,
+                                    onChapter2Victory = viewModel::completeChapter2Defense
                                 )
                                 GameScreen.VICTORY_GATE -> VictoryGateScreen(
                                     uiState = uiState,

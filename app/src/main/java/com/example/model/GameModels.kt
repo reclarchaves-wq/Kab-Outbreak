@@ -6,6 +6,16 @@ enum class DisplayLayoutMode(val label: String) {
     MOBILE("MOBILE")
 }
 
+object Chapter1Timeline {
+    const val BASKETBALL_COURT_SECONDS = 15f
+    const val OZ_HIGH_SCHOOL_SECONDS = 40f
+    const val MAPANAO_SECONDS = 15f
+    const val TOTAL_SECONDS = BASKETBALL_COURT_SECONDS + OZ_HIGH_SCHOOL_SECONDS + MAPANAO_SECONDS // 70f
+
+    const val COURT_END_FRACTION = BASKETBALL_COURT_SECONDS / TOTAL_SECONDS // 15s / 70s
+    const val OZ_HS_END_FRACTION = (BASKETBALL_COURT_SECONDS + OZ_HIGH_SCHOOL_SECONDS) / TOTAL_SECONDS // 55s / 70s
+}
+
 enum class ChapterId(
     val number: Int,
     val badge: String,
@@ -20,19 +30,19 @@ enum class ChapterId(
         number = 1,
         badge = "CHAPTER 1",
         title = "THE ESCAPE TO KABZAT NATIONAL HIGH SCHOOL",
-        subtitle = "Basketball Court (2m) -> Wizard of Oz HS -> Canal (4m) -> Mapanao (2m)",
+        subtitle = "Osias Basketball Court (15s) -> Oz HS (40s) -> Mapanao (15s)",
         requiresOnline = false,
-        totalRunSeconds = 480f, // 08:00
+        totalRunSeconds = Chapter1Timeline.TOTAL_SECONDS, // 01:10
         spawnIntervalSeconds = 1.8f,
-        targetDistanceMeters = 1000f
+        targetDistanceMeters = 217f // Matches 3.10 m/s jog over 70s
     ),
     CHAPTER_2(
         number = 2,
         badge = "CHAPTER 2",
         title = "THE FIRST WHISPERS",
-        subtitle = "Kabacan Market -> Elementary School -> Barangay Homes",
+        subtitle = "Kabacan Municipal Hall • 1-Min Heavy MG Defense",
         requiresOnline = true,
-        totalRunSeconds = 240f, // 04:00
+        totalRunSeconds = 60f, // 01:00 Static Defense
         spawnIntervalSeconds = 1.6f,
         targetDistanceMeters = 1050f
     ),
@@ -81,6 +91,7 @@ enum class GameScreen {
     PROLOGUE,
     CHARACTER_SELECT,
     PLAYING,
+    MUNICIPAL_DEFENSE,
     VICTORY_GATE,
     CHAPTER_CLEARED,
     DEFEAT
@@ -291,7 +302,10 @@ enum class PrologueArt {
     DR_USAHIN,
     LAB_EXPLOSION,
     OUTBREAK_BEGINS,
-    SCHOOL_GATE
+    SCHOOL_GATE,
+    CH2_MARKET,
+    CH2_MARA_LITO,
+    CH2_FIRST_WHISPERS
 }
 
 data class ProloguePanel(
@@ -340,21 +354,21 @@ object Chapter1Script {
             speaker = "NARRATOR",
             narration = "The quiet rhythm of daily life in Kabacan, a municipality in Cotabato, carried on as it always had. Vendors laid out fresh vegetables at the local market, children walked home from elementary school, and farmers returned from their fields as the afternoon sun softened over the rolling green hills. Hardly anyone paid much attention when Mara, a 38-year-old market vendor, began to feel strangely fatigued.",
             sceneTag = "Kabacan Public Market",
-            art = PrologueArt.SCHOOL_GATE
+            art = PrologueArt.CH2_MARKET
         ),
         ProloguePanel(
             title = "FEVER AND EXHAUSTION",
             speaker = "NARRATOR",
             narration = "At first, she thought it was only exhaustion from waking before dawn each day to prepare her stall. She drank warm ginger tea, rested for an hour each midday, and told her family she would be fine after a few good nights' sleep. But by the third day, a high fever arrived, followed by a sharp, painful cough and severe muscle aches that made even sitting up difficult. Her husband, Lito, tried to reassure her, saying it was just a bad case of influenza.",
             sceneTag = "Mara & Lito",
-            art = PrologueArt.LAB_EXTERIOR
+            art = PrologueArt.CH2_MARA_LITO
         ),
         ProloguePanel(
             title = "THE FIRST WHISPERS",
             speaker = "NARRATOR",
             narration = "Yet as the days passed, more unusual reports began to spread through the barangay. A teenage student had been sent home from school with the same unexplained fever; an elderly farmer had become so weak he could no longer tend to his crops. Local health workers started receiving scattered, worried calls, though they still treated each case as an isolated sickness. The first quiet whispers began to travel between neighbors: \"There is something going around.\" No one knew then how quickly those whispers would grow into fear.",
             sceneTag = "Whispers in Kabacan",
-            art = PrologueArt.OUTBREAK_BEGINS
+            art = PrologueArt.CH2_FIRST_WHISPERS
         )
     )
 
@@ -445,9 +459,9 @@ object Chapter1Script {
     )
 
     val chapter1Locations = listOf(
-        "Lower L (2m): Basketball Court & Wizard of Oz High School (Left)",
-        "Middle L (4m): Rice Farms (Left) & Irrigation Canal (Right)",
-        "Right Turn (2m): Houses on Both Sides to Kabzat NHS Gate"
+        "Osias Basketball Court (15s): Starting Stretch (Left)",
+        "Wizard of Oz High School (40s): Rice Farms & Canal",
+        "Mapanao Street (15s): Shophouses to Kabzat NHS Gate"
     )
 
     fun panelsFor(chapter: ChapterId): List<ProloguePanel> = when (chapter) {
@@ -461,9 +475,9 @@ object Chapter1Script {
     fun locationsFor(chapter: ChapterId): List<String> = when (chapter) {
         ChapterId.CHAPTER_1 -> chapter1Locations
         ChapterId.CHAPTER_2 -> listOf(
-            "Kabacan Public Market (Mara's Vegetable Stall)",
-            "Elementary School & Farmers' Fields",
-            "Barangay Neighborhood Health Workers"
+            "Kabacan Municipal Hall Entrance (Static Defense)",
+            "Mounted Heavy Machine Gun • Touch-Aim 360° Arc",
+            "5 Dynamic Camera Angles • Non-Stop Horde"
         )
         ChapterId.CHAPTER_3 -> listOf(
             "Crowded Market Neighborhood",
@@ -536,8 +550,8 @@ data class GameUiState(
 
     val chapter1Segment: Int
         get() = when {
-            progressFraction < 0.25f -> 0
-            progressFraction < 0.75f -> 1
+            progressFraction < Chapter1Timeline.COURT_END_FRACTION -> 0
+            progressFraction < Chapter1Timeline.OZ_HS_END_FRACTION -> 1
             else -> 2
         }
 
@@ -552,18 +566,12 @@ data class GameUiState(
     val currentLandmarkLabel: String
         get() = when (selectedChapter) {
             ChapterId.CHAPTER_1 -> when {
-                progressFraction < 0.20f -> "Basketball Court on Left (2m)"
-                progressFraction < 0.28f -> "Wizard of Oz High School (Lower L Edge)"
-                progressFraction < 0.75f -> "Farm Left • Canal Right (4m)"
-                progressFraction < 0.95f -> "Turn Right • Houses Both Sides (2m)"
+                progressFraction < Chapter1Timeline.COURT_END_FRACTION -> "Osias Basketball Court (15s)"
+                progressFraction < Chapter1Timeline.OZ_HS_END_FRACTION -> "Wizard of Oz High School (40s)"
+                progressFraction < 0.95f -> "Mapanao Street (15s)"
                 else -> "Kabzat National High School Gate!"
             }
-            ChapterId.CHAPTER_2 -> when {
-                progressFraction < 0.30f -> "Kabacan Public Market (Mara's Stall)"
-                progressFraction < 0.65f -> "Elementary School & Green Hills"
-                progressFraction < 0.90f -> "Barangay Homes • First Whispers"
-                else -> "Local Health Worker Outpost!"
-            }
+            ChapterId.CHAPTER_2 -> "Kabacan Municipal Hall Entrance (Heavy MG Defense)"
             ChapterId.CHAPTER_3 -> when {
                 progressFraction < 0.30f -> "Crowded Market Neighborhood"
                 progressFraction < 0.65f -> "Silent Streets • Suspended Classes"

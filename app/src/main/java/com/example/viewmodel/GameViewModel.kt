@@ -10,6 +10,7 @@ import com.example.audio.SoundCue
 import com.example.data.GamePreferencesRepository
 import com.example.data.NetworkConnectivityMonitor
 import com.example.data.UpgradeAdManager
+import com.example.model.Chapter1Timeline
 import com.example.model.ChapterId
 import com.example.model.CharacterChoice
 import com.example.model.DisplayLayoutMode
@@ -179,6 +180,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         startChapter(next)
     }
 
+    fun openMunicipalDefense() {
+        sfx.play(SoundCue.CLICK)
+        narrator.stop()
+        gameLoopJob?.cancel()
+        _uiState.update {
+            it.copy(
+                showOnlineRequiredDialog = false,
+                pendingOnlineAction = null,
+                isPaused = false,
+                selectedChapter = ChapterId.CHAPTER_2,
+                currentScreen = GameScreen.MUNICIPAL_DEFENSE
+            )
+        }
+    }
+
+    fun completeChapter2Defense(barricadePercent: Int, kills: Int) {
+        sfx.play(SoundCue.VICTORY)
+        viewModelScope.launch {
+            prefsRepo.recordChapterCleared(ChapterId.CHAPTER_2, barricadePercent.coerceIn(0, 100))
+        }
+        _uiState.update { state ->
+            val updatedBest = state.chapterBestSeconds.toMutableMap().apply {
+                val prev = this[ChapterId.CHAPTER_2] ?: 0
+                if (barricadePercent > prev) this[ChapterId.CHAPTER_2] = barricadePercent
+            }
+            val updatedCount = state.chapterClearedCounts.toMutableMap().apply {
+                this[ChapterId.CHAPTER_2] = (this[ChapterId.CHAPTER_2] ?: 0) + 1
+            }
+            state.copy(
+                selectedChapter = ChapterId.CHAPTER_2,
+                zombiesDefeated = kills,
+                chapterBestSeconds = updatedBest,
+                chapterClearedCounts = updatedCount,
+                currentScreen = GameScreen.CHAPTER_CLEARED
+            )
+        }
+    }
+
+    fun playDefenseSound(cue: SoundCue) {
+        sfx.play(cue)
+    }
+
     fun retryConnectionForChapter() {
         sfx.play(SoundCue.CLICK)
         val online = networkMonitor.refresh()
@@ -295,6 +338,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         sfx.play(SoundCue.PICKUP)
         stopGameLoop()
+        if (chapter == ChapterId.CHAPTER_2) {
+            _uiState.update {
+                it.copy(
+                    isPaused = false,
+                    currentScreen = GameScreen.MUNICIPAL_DEFENSE
+                )
+            }
+            return
+        }
         val char = _uiState.value.selectedCharacter
         lastWeaponSpawnWave = 0
         lastZombieSpawnWave = 0
@@ -319,8 +371,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val startBanner = when (chapter) {
             ChapterId.CHAPTER_1 -> StoryBeatBanner(
                 speaker = "NARRATOR",
-                line = "Auto-fire engaged with your Automatic Rifle! Hold left or right to steer and grab the Laser Rifle & Missile Launcher ahead!",
-                subNote = "Stage 1 • Offline Play"
+                line = "Starting from Osias Basketball Court (15s)! Stay sharp for the 40s Oz High School stretch and 15s Mapanao dash!",
+                subNote = "Chapter 1 • 01:10 Offline Run"
             )
             ChapterId.CHAPTER_2 -> StoryBeatBanner(
                 speaker = "NARRATOR",
@@ -795,21 +847,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             when (chapter) {
                 ChapterId.CHAPTER_1 -> {
-                    if (!showedOsiasCornerBeat && progress >= 0.25f) {
+                    if (!showedOsiasCornerBeat && progress >= Chapter1Timeline.COURT_END_FRACTION) {
                         showedOsiasCornerBeat = true
                         updatedBanner = StoryBeatBanner(
                             speaker = "OSIAS",
-                            line = "\"Wizard of Oz High School on our left! Starting the 4-minute stretch—rice farms on the left, irrigation canal on the right!\"",
-                            subNote = "25% • Lower L Edge (4-Min Stretch)"
+                            line = "\"Passing Osias Basketball Court! Entering the 40-second Wizard of Oz High School stretch—rice farms left, canal right!\"",
+                            subNote = "15s • Wizard of Oz High School (40s)"
                         )
                         updatedBannerTimer = 5.5f
-                    } else if (!showedRightTurnBeat && progress >= 0.75f) {
+                    } else if (!showedRightTurnBeat && progress >= Chapter1Timeline.OZ_HS_END_FRACTION) {
                         showedRightTurnBeat = true
                         showedMidLandmarkBeat = true
                         updatedBanner = StoryBeatBanner(
                             speaker = "OSIAS",
-                            line = "\"Turn right onto Mapanao Street! Houses on both sides—2 minutes to Kabzat National High School Gate!\"",
-                            subNote = "75% • Final Right Turn (2 mins)"
+                            line = "\"Turn right onto Mapanao Street! Houses on both sides—15 seconds to Kabzat National High School Gate!\"",
+                            subNote = "55s • Mapanao Street (15s)"
                         )
                         updatedBannerTimer = 5.5f
                     }

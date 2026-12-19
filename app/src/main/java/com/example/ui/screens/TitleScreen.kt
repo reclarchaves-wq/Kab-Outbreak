@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.TabletAndroid
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
@@ -88,6 +89,7 @@ import com.example.ui.theme.ToxicLime
 fun TitleScreen(
     uiState: GameUiState,
     onStartChapter: (ChapterId) -> Unit,
+    onOpenMunicipalDefense: () -> Unit = {},
     onSelectLayoutMode: (DisplayLayoutMode) -> Unit,
     onToggleSound: () -> Unit,
     modifier: Modifier = Modifier
@@ -316,6 +318,10 @@ fun TitleScreen(
                         modifier = Modifier.weight(0.64f),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        FeaturedMunicipalDefenseCard(
+                            onLaunch = onOpenMunicipalDefense,
+                            compact = true
+                        )
                         ChapterId.entries.chunked(2).forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -434,6 +440,13 @@ fun TitleScreen(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                FeaturedMunicipalDefenseCard(
+                    onLaunch = onOpenMunicipalDefense,
+                    compact = false
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
                 if (isWide) {
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -484,6 +497,65 @@ fun TitleScreen(
 }
 
 @Composable
+private fun FeaturedMunicipalDefenseCard(
+    onLaunch: () -> Unit,
+    compact: Boolean
+) {
+    ComicPanelCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = Color(0xFF1A1424),
+        borderColor = HazardAmber
+    ) {
+        Column(modifier = Modifier.padding(if (compact) 10.dp else 14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = HazardAmber,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = "CHAPTER 2 • 1-MIN STATIC DEFENSE",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ComicInkBlack,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+                Text(
+                    text = "01:00 • STATIC MG",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ToxicLime,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "KABACAN MUNICIPAL HALL DEFENSE",
+                style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineMedium,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = "Block the Entrance • Heavy Mounted MG • Multi-Angle Touch & AI Aim • Male / Female Uniforms • Non-Stop Horde",
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFFFDE68A)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            ComicActionButton(
+                text = "PLAY CHAPTER 2 • 1-MIN DEFENSE",
+                onClick = onLaunch,
+                testTag = "open_municipal_defense_button",
+                icon = Icons.Filled.Videocam,
+                containerColor = HazardGold
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChapterCardForId(
     chapter: ChapterId,
     uiState: GameUiState,
@@ -506,10 +578,10 @@ private fun ChapterCardForId(
         chapter == ChapterId.CHAPTER_4 -> Icons.Filled.Security
         else -> Icons.Filled.Favorite
     }
-    val arsenalSummary = if (chapter == ChapterId.CHAPTER_1) {
-        "Arsenal: Auto Rifle -> Laser Rifle -> Missile Launcher"
-    } else {
-        "Arsenal: Rifle -> Laser -> Giant Tank"
+    val arsenalSummary = when (chapter) {
+        ChapterId.CHAPTER_1 -> "Arsenal: Auto Rifle -> Laser Rifle -> Missile Launcher"
+        ChapterId.CHAPTER_2 -> "Heavy Mounted MG • Multi-Angle Static Defense (01:00)"
+        else -> "Arsenal: Rifle -> Laser -> Giant Tank"
     }
     val modeTagText = when {
         !chapter.requiresOnline -> "OFFLINE PLAY"
@@ -643,8 +715,9 @@ private fun ChapterSelectCard(
                         tint = HazardGold,
                         modifier = Modifier.size(15.dp)
                     )
+                    val totalSecs = chapter.totalRunSeconds.toInt()
                     Text(
-                        text = "%02d:00".format((chapter.totalRunSeconds / 60).toInt()),
+                        text = "%02d:%02d".format(totalSecs / 60, totalSecs % 60),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White
                     )
